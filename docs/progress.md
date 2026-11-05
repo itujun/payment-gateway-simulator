@@ -27,7 +27,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 |---|---|---|
 | T0.1 | Monorepo, `.gitignore`, dan dokumen selaras | Rekomendasi desain Lev disetujui Juna; lihat tabel Keputusan |
 | T0.2 | Go module dan kerangka package di `backend/` | `go build`, `go vet`, dan `go test` lolos |
-| T0.3 | Config, Gin router, `GET /api/v1/health`, graceful shutdown | Test lolos dengan `-race`; Juna mengetik ulang dan mengganti respons health menjadi `{"status":"OK"}` |
+| T0.3 | Config, Gin router, `GET /api/v1/health`, graceful shutdown | Test lolos dengan `-race`; Juna mengetik ulang, mengganti respons health menjadi `{"status":"OK"}`, dan mengonfirmasi uji `curl`, `Ctrl+C`, serta fail fast |
 
 ## Keputusan
 
@@ -53,5 +53,4 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 - Konfirmasi format signature Midtrans ke dokumentasi resmi (T1.12).
 - VPS dan domain dibutuhkan sebelum T4.6.
-- Juna belum mengonfirmasi uji server sungguhan T0.3 (`curl` health, `Ctrl+C`, dan fail fast). Tanyakan di awal T0.4.
 - T0.7: set `stop_grace_period: 20s` di compose. `docker stop` default hanya menunggu 10 detik, lebih pendek dari `shutdownTimeout` 15 detik.
