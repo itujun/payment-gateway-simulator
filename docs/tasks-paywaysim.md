@@ -1,6 +1,6 @@
-# Tasks: PaySim
+# Tasks: PayWaySim
 
-*Breakdown pekerjaan dari [PRD PaySim](https://claude.ai/artifact/7GiKc85zbaHJ93t2CSok6c), per fase. Urutan baris adalah urutan pengerjaan. ID tetap dipertahankan, jadi task yang dimajukan bisa muncul di fase lain (mis. T2.5 di Fase 1).*
+*Breakdown pekerjaan dari [PRD PayWaySim](https://claude.ai/artifact/7GiKc85zbaHJ93t2CSok6c), per fase. Urutan baris adalah urutan pengerjaan. ID tetap dipertahankan, jadi task yang dimajukan bisa muncul di fase lain (mis. T2.5 di Fase 1).*
 
 **Ukuran (estimasi kasar, bisa beda tergantung jam terbang):** S = beberapa jam · M = ±1 hari kerja · L = beberapa hari
 
@@ -56,7 +56,7 @@
 
 ## Fase 2 — Merchant Payment API, Webhook, Refund, Panel Backend
 
-*16 task — inti "provider" dari PaySim ke merchant-nya sendiri, plus API untuk panel merchant & admin.*
+*16 task — inti "provider" dari PayWaySim ke merchant-nya sendiri, plus API untuk panel merchant & admin.*
 
 | ID | Task | Ukuran |
 |---|---|---|

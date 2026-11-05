@@ -10,7 +10,7 @@ import (
 const apiPrefix = "/api/v1"
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
-func NewRouter() (*gin.Engine, error) {
+func NewRouter(readinessChecks []ReadinessCheck) (*gin.Engine, error) {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 
@@ -26,6 +26,7 @@ func NewRouter() (*gin.Engine, error) {
 
 	api := router.Group(apiPrefix)
 	api.GET("/health", health)
+	api.GET("/ready", ready(readinessChecks))
 
 	return router, nil
 }

@@ -1,4 +1,4 @@
-# Desain Arsitektur: PaySim
+# Desain Arsitektur: PayWaySim
 
 *Dokumen perencanaan terakhir — menerjemahkan [PRD](https://claude.ai/artifact/7GiKc85zbaHJ93t2CSok6c), [Tasks](https://claude.ai/artifact/HhDpxGWL4BCRttPMjGQ2LM), dan [Database Design](https://claude.ai/artifact/2G2FGyhXRCptY6uRJ3u9VM) jadi blueprint siap-eksekusi. Setelah ini, lanjut langsung ke Tasks Fase 0.*
 
@@ -171,7 +171,7 @@ Semua konfigurasi lewat environment variable, dimuat & divalidasi sekali di `int
 Mengacu ke [riset VPS](https://claude.ai/artifact/MHJ5hnzRzuyoGTrUqFrk2U) sebelumnya — satu VPS menjalankan `docker-compose.yml` dengan 4 service: `api`, `postgres`, `redis`, `caddy`.
 
 ```
-paysim.namadomainmu.com {
+paywaysim.namadomainmu.com {
     handle /api/* {
         reverse_proxy api:8080
     }

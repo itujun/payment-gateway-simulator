@@ -1,4 +1,4 @@
-# PRD: PaySim — Simulasi Payment Gateway & E-Wallet
+# PRD: PayWaySim — Simulasi Payment Gateway & E-Wallet
 
 *Dokumen requirement — Fase 2 dari roadmap portofolio (setelah riset pasar & pemilihan opsi), sebelum Tasks, Database Design, dan Arsitektur. Semua pertanyaan terbuka di draft awal sudah diputuskan — lihat Bagian 9.*
 
@@ -6,13 +6,13 @@
 
 ## 1. Ringkasan
 
-PaySim adalah simulasi sistem payment gateway + e-wallet bergaya Midtrans/Xendit yang disederhanakan: pengguna punya dompet digital (wallet), merchant bisa menerima pembayaran lewat API, dan sistem mengirim notifikasi webhook otomatis saat pembayaran berhasil. Alur top-up terintegrasi dengan **Midtrans Sandbox sungguhan**, sehingga PaySim mendemonstrasikan dua arah integrasi payment sekaligus: sebagai *consumer* API pihak ketiga (top-up lewat Midtrans) dan sebagai *provider* API bagi merchant-nya sendiri (webhook ke merchant). Dibangun dengan Go (backend) + React/TypeScript (frontend) sebagai portofolio untuk melamar kerja dan menarik klien freelance di Indonesia.
+PayWaySim adalah simulasi sistem payment gateway + e-wallet bergaya Midtrans/Xendit yang disederhanakan: pengguna punya dompet digital (wallet), merchant bisa menerima pembayaran lewat API, dan sistem mengirim notifikasi webhook otomatis saat pembayaran berhasil. Alur top-up terintegrasi dengan **Midtrans Sandbox sungguhan**, sehingga PayWaySim mendemonstrasikan dua arah integrasi payment sekaligus: sebagai *consumer* API pihak ketiga (top-up lewat Midtrans) dan sebagai *provider* API bagi merchant-nya sendiri (webhook ke merchant). Dibangun dengan Go (backend) + React/TypeScript (frontend) sebagai portofolio untuk melamar kerja dan menarik klien freelance di Indonesia.
 
 **Bukan** payment processor sungguhan — meski terhubung ke Midtrans, semuanya berjalan di mode **sandbox/testing resmi**, jadi tidak ada uang asli yang berpindah dan tidak menyentuh rekening bank sungguhan.
 
 ## 2. Latar Belakang
 
-Di dunia nyata, merchant butuh cara menerima pembayaran digital tanpa membangun infrastruktur pembayaran sendiri, dan pengguna butuh dompet sederhana untuk menyimpan saldo serta membayar/transfer. PaySim mensimulasikan hubungan ini secara end-to-end: **Midtrans Sandbox → Wallet ↔ End User ↔ Merchant ↔ Notifikasi Webhook** — domain yang dipilih karena paling presisi mencerminkan kebutuhan riil di lowongan Golang Indonesia (fintech/banking mendominasi permintaan pasar).
+Di dunia nyata, merchant butuh cara menerima pembayaran digital tanpa membangun infrastruktur pembayaran sendiri, dan pengguna butuh dompet sederhana untuk menyimpan saldo serta membayar/transfer. PayWaySim mensimulasikan hubungan ini secara end-to-end: **Midtrans Sandbox → Wallet ↔ End User ↔ Merchant ↔ Notifikasi Webhook** — domain yang dipilih karena paling presisi mencerminkan kebutuhan riil di lowongan Golang Indonesia (fintech/banking mendominasi permintaan pasar).
 
 ## 3. Tujuan
 
@@ -52,7 +52,7 @@ Frontend dibangun sebagai **satu aplikasi React** dengan routing & tampilan berb
 
 **Epic 2 — Wallet & Saldo**
 - US2.1 — Sebagai pengguna, saya bisa top-up saldo lewat **Midtrans Sandbox** agar dompet saya terisi lewat alur pembayaran yang realistis.
-  *AC: PaySim membuat transaksi di Midtrans Sandbox (Snap API) saat user memilih top-up; saldo bertambah HANYA setelah PaySim menerima & memverifikasi webhook notifikasi asli dari Midtrans (bukan optimistic update di sisi client); penambahan saldo tetap atomik & tercatat sebagai transaksi credit.*
+  *AC: PayWaySim membuat transaksi di Midtrans Sandbox (Snap API) saat user memilih top-up; saldo bertambah HANYA setelah PayWaySim menerima & memverifikasi webhook notifikasi asli dari Midtrans (bukan optimistic update di sisi client); penambahan saldo tetap atomik & tercatat sebagai transaksi credit.*
 - US2.2 — Sebagai reviewer/demo user, saya bisa memakai jalur **"Top-up Simulasi Instan"** sebagai cadangan kalau sandbox Midtrans sedang tidak bisa diakses, supaya demo tidak terhambat.
   *AC: jalur ini diberi label jelas sebagai mode simulasi/demo (bukan default), hanya aktif lewat feature flag `ENABLE_SIMULATED_TOPUP`, punya batas nominal & rate limit, tetap tercatat sebagai transaksi credit, tetap atomik.*
 - US2.3 — Sebagai pengguna, saya bisa melihat saldo saya secara real-time.
@@ -97,7 +97,7 @@ Frontend dibangun sebagai **satu aplikasi React** dengan routing & tampilan berb
 
 ## 6. Non-Functional Requirements
 
-- **Keamanan** — Argon2id untuk password; JWT access+refresh dengan rotation; HMAC-SHA256 untuk signing webhook PaySim ke merchant; verifikasi signature SHA-512 untuk webhook dari Midtrans; perlindungan SSRF pada `callback_url` merchant; rate limiting di endpoint sensitif (login, transfer, create-payment, refund); validasi input di semua endpoint.
+- **Keamanan** — Argon2id untuk password; JWT access+refresh dengan rotation; HMAC-SHA256 untuk signing webhook PayWaySim ke merchant; verifikasi signature SHA-512 untuk webhook dari Midtrans; perlindungan SSRF pada `callback_url` merchant; rate limiting di endpoint sensitif (login, transfer, create-payment, refund); validasi input di semua endpoint.
 - **Konsistensi data** — semua operasi yang mengubah saldo (top-up, transfer, payment, refund) wajib dalam satu DB transaction dengan row-level locking (`SELECT ... FOR NO KEY UPDATE`); idempotency-key wajib di operasi yang bisa di-retry.
 - **Keandalan** — webhook delivery pakai retry+backoff dengan status "failed" yang terlihat jelas di admin panel setelah semua percobaan habis; graceful shutdown agar request/job tidak terpotong saat deploy.
 - **Resiliensi terhadap dependency eksternal** — sistem harus tetap bisa didemokan meski sandbox Midtrans sedang bermasalah, lewat jalur top-up simulasi cadangan (US2.2); kegagalan memanggil API Midtrans ditangani dengan timeout & error handling yang jelas, tidak boleh membuat aplikasi crash.
@@ -121,7 +121,7 @@ Mengacu ke stack yang sudah ditentukan di riset sebelumnya: Go 1.27.x + Gin + Po
 
 *(Menggantikan bagian "Risiko & Pertanyaan Terbuka" di draft sebelumnya — keempat poin sudah diputuskan.)*
 
-1. **Integrasi payment gateway sandbox untuk top-up** — PaySim terintegrasi dengan Midtrans Sandbox (Snap API) sebagai jalur top-up utama, dengan verifikasi webhook notifikasi asli sebelum saldo bertambah. Jalur "Top-up Simulasi Instan" (US2.2) tetap disediakan sebagai cadangan demo agar tidak bergantung penuh pada uptime sandbox pihak ketiga saat presentasi/interview.
+1. **Integrasi payment gateway sandbox untuk top-up** — PayWaySim terintegrasi dengan Midtrans Sandbox (Snap API) sebagai jalur top-up utama, dengan verifikasi webhook notifikasi asli sebelum saldo bertambah. Jalur "Top-up Simulasi Instan" (US2.2) tetap disediakan sebagai cadangan demo agar tidak bergantung penuh pada uptime sandbox pihak ketiga saat presentasi/interview.
 2. **Refund masuk MVP** — dibatasi ke refund merchant-initiated atas payment "paid" (Epic 4). Dispute/chargeback penuh tetap di luar scope. Konsekuensi: Merchant kini punya balance/ledger sendiri yang bertambah saat menerima payment dan berkurang saat memproses refund.
 3. **TTL payment request: configurable per-merchant** — merchant menentukan durasi saat membuat invoice (default 24 jam, validasi bound 5 menit–7 hari). Dipilih karena paling mendekati praktik provider payment gateway sungguhan (Midtrans/Xendit/Stripe umumnya default ~24 jam dan bisa dikonfigurasi) tanpa menambah kompleksitas berarti dibanding TTL tetap.
 4. **Top-up simulasi tetap ada** — sebagai jalur cadangan (US2.2), bukan jalur utama (lihat poin 1).

@@ -4,9 +4,10 @@ import "github.com/gin-gonic/gin"
 
 // Kode error yang dipakai di seluruh API.
 const (
-	codeNotFound         = "NOT_FOUND"
-	codeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-	codeInternalError    = "INTERNAL_ERROR"
+	codeNotFound           = "NOT_FOUND"
+	codeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+	codeInternalError      = "INTERNAL_ERROR"
+	codeServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
 
 type errorDetail struct {

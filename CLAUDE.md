@@ -1,4 +1,4 @@
-# PaySim — Panduan Konteks Claude Code
+# PayWaySim — Panduan Konteks Claude Code
 
 Simulasi Payment Gateway & E-Wallet (Go 1.27.x, Gin, PostgreSQL 18, Redis, Midtrans Sandbox).
 Satu binary menjalankan HTTP API server dan goroutine worker pool secara bersamaan.
@@ -15,16 +15,17 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 ## Referensi Dokumen (Baca Hanya Saat Dibutuhkan)
 
 - **Progres & keputusan antar sesi** (dimuat otomatis): @docs/progress.md — perbarui status task, keputusan + alasan, dan isu terbuka di commit yang sama dengan task yang diselesaikan.
-- PRD & Aturan Bisnis: `@docs/prd-paysim.md`
-- Urutan Task (Fase 0-4): `@docs/tasks-paysim.md`
-- Skema DB, DDL & Locking: `@docs/database-design-paysim.md`
-- Arsitektur & Alur Sistem: `@docs/architecture-paysim.md`
+- PRD & Aturan Bisnis: `@docs/prd-paywaysim.md`
+- Urutan Task (Fase 0-4): `@docs/tasks-paywaysim.md`
+- Skema DB, DDL & Locking: `@docs/database-design-paywaysim.md`
+- Arsitektur & Alur Sistem: `@docs/architecture-paywaysim.md`
 
 ## Perintah Utama (Commands)
 
 - Jalankan infra lokal (dari root): `docker compose up -d postgres redis`
 - Generate kode sqlc (dari `backend/`): `sqlc generate`
-- Jalankan server dev (dari `backend/`): `go run ./cmd/api/main.go`
+- Siapkan env lokal (sekali, dari root): `cp .env.example .env`
+- Jalankan server dev (dari `backend/`): `set -a; source ../.env; set +a; go run ./cmd/api/main.go`
 - Jalankan unit test (dari `backend/`): `go test -v -race ./...`
 - Generate Swagger/OpenAPI (dari `backend/`): `make docs` (swag v1 → `internal/apidocs`, Swagger UI di `/api/docs/` bila `ENABLE_API_DOCS=true`)
 

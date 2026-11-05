@@ -20,8 +20,10 @@ const (
 
 // Config adalah seluruh konfigurasi aplikasi yang sudah tervalidasi.
 type Config struct {
-	Env  string
-	Port int
+	Env         string
+	Port        int
+	DatabaseURL string
+	RedisURL    string
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -29,18 +31,30 @@ type Config struct {
 func Load() (*Config, error) {
 	env, envErr := parseEnv(os.Getenv("APP_ENV"))
 	port, portErr := parsePort(os.Getenv("PORT"))
-	if err := errors.Join(envErr, portErr); err != nil {
+	databaseURL, databaseErr := requireEnv("DATABASE_URL")
+	redisURL, redisErr := requireEnv("REDIS_URL")
+	if err := errors.Join(envErr, portErr, databaseErr, redisErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
-		Env:  env,
-		Port: port,
+		Env:         env,
+		Port:        port,
+		DatabaseURL: databaseURL,
+		RedisURL:    redisURL,
 	}, nil
 }
 
 // IsProduction melaporkan apakah aplikasi berjalan di production.
 func (c *Config) IsProduction() bool {
 	return c.Env == EnvProduction
+}
+
+func requireEnv(name string) (string, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return "", fmt.Errorf("%s is required", name)
+	}
+	return value, nil
 }
 
 func parseEnv(raw string) (string, error) {

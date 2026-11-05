@@ -1,4 +1,4 @@
-# Database Design: PaySim
+# Database Design: PayWaySim
 
 *Turunan dari entitas di [PRD](https://claude.ai/artifact/7GiKc85zbaHJ93t2CSok6c) & [Tasks](https://claude.ai/artifact/HhDpxGWL4BCRttPMjGQ2LM) — PostgreSQL 18.x + Redis. Fokus pada skema data; keputusan struktur folder/layer aplikasi menyusul di tahap Arsitektur.*
 
@@ -193,7 +193,7 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 | reason | TEXT | |
 | processed_at | TIMESTAMPTZ | |
 
-**`webhook_logs`** (pengiriman keluar: PaySim → merchant)
+**`webhook_logs`** (pengiriman keluar: PayWaySim → merchant)
 
 | Kolom | Tipe | Keterangan |
 |---|---|---|
