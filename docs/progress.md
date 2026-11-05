@@ -4,7 +4,7 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1, T0.2, T0.3 (T0.3 di folder Claude; menunggu Juna mengetik ulang)
+- **Selesai:** T0.1, T0.2, T0.3 (folder Claude dan repo Juna)
 - **Berikutnya:** T0.4 (koneksi PostgreSQL lewat pgx pool + Redis)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; `golangci-lint` dan `swag` dipasang saat dibutuhkan
@@ -15,7 +15,7 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 |---|---|---|
 | T0.1 | Monorepo, `.gitignore`, dan dokumen selaras | Rekomendasi desain Lev disetujui Juna; lihat tabel Keputusan |
 | T0.2 | Go module dan kerangka package di `backend/` | `go build`, `go vet`, dan `go test` lolos |
-| T0.3 | Config, Gin router, `GET /api/v1/health`, graceful shutdown | Test lolos dengan `-race`; uji server sungguhan dijalankan Juna |
+| T0.3 | Config, Gin router, `GET /api/v1/health`, graceful shutdown | Test lolos dengan `-race`; Juna mengetik ulang dan mengganti respons health menjadi `{"status":"OK"}` |
 
 ## Keputusan
 

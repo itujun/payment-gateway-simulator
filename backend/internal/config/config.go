@@ -38,7 +38,7 @@ func Load() (*Config, error) {
 	}, nil
 }
 
-// IsProduction melaporkan apakah aplikasi berjalan di peoduction.
+// IsProduction melaporkan apakah aplikasi berjalan di production.
 func (c *Config) IsProduction() bool {
 	return c.Env == EnvProduction
 }
