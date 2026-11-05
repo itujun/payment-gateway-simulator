@@ -9,6 +9,18 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; `golangci-lint` dan `swag` dipasang saat dibutuhkan
 
+## Sinkronisasi
+
+Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk kode yang sudah diketik.
+
+- **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
+- **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
+- **Terakhir dicek (T0.3):** `backend/` kedua folder identik.
+
+## Pemahaman Juna
+
+- **T0.3:** sudah membahas port, timeout server, pemisahan `main`/`run`/`serve`, sinyal, context, channel, goroutine, `select`, `httptest`, dan `-race`. Juna suka penjelasan singkat dengan analogi.
+
 ## Riwayat Sesi
 
 | Task | Hasil | Catatan |
@@ -41,3 +53,5 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 - Konfirmasi format signature Midtrans ke dokumentasi resmi (T1.12).
 - VPS dan domain dibutuhkan sebelum T4.6.
+- Juna belum mengonfirmasi uji server sungguhan T0.3 (`curl` health, `Ctrl+C`, dan fail fast). Tanyakan di awal T0.4.
+- T0.7: set `stop_grace_period: 20s` di compose. `docker stop` default hanya menunggu 10 detik, lebih pendek dari `shutdownTimeout` 15 detik.
