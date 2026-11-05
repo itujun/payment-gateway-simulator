@@ -23,6 +23,7 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 ## Perintah Utama (Commands)
 
 - Jalankan infra lokal (dari root): `docker compose up -d postgres redis`
+- Migration (dari `backend/`, butuh CLI `migrate`): `make migrate-up` (semua, atau `n=2`), `make migrate-down` (satu langkah, atau `n=2`), `make migrate-version`, `make migrate-create name=create_xxx`
 - Generate kode sqlc (dari `backend/`): `sqlc generate`
 - Siapkan env lokal (sekali, dari root): `cp .env.example .env`
 - Jalankan server dev (dari `backend/`): `set -a; source ../.env; set +a; go run ./cmd/api/main.go`

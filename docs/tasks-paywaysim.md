@@ -16,7 +16,7 @@
 | T0.2 | Setup Go module + struktur folder Clean Architecture (`cmd/`, `internal/{handler,usecase,repository,domain}`, `pkg/`) | S |
 | T0.3 | Setup Gin base server + endpoint health check | S |
 | T0.4 | Setup koneksi PostgreSQL (pgx pool) + Redis | S |
-| T0.5 | Setup `golang-migrate` + migration skeleton awal (tabel users, merchants minimal) | S |
+| T0.5 | Setup `golang-migrate` + migration skeleton awal (tabel users, wallets, merchants) | S |
 | T0.6 | Setup structured logging (zap) + middleware request ID | S |
 | T0.7 | Docker multi-stage Dockerfile + `docker-compose.yml` (app + postgres + redis) untuk dev lokal | M |
 | T0.8 | Setup GitHub Actions CI (lint → test → build) | M |
