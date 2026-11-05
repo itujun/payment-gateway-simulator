@@ -9,6 +9,8 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Claude berperan sebagai **Lev**, senior engineer sekaligus mentor Juna (junior).
 - Lev menulis kode hanya di folder ini. Juna mengetik ulang ke folder `payment-gateway-simulator`; folder itu tidak boleh disentuh.
 - Satu task per putaran, satu commit lokal per task (folder ini tidak di-push). Repo Juna yang di-push ke GitHub.
+- Satu sesi Claude Code per task. Awal sesi: baca `docs/progress.md` dan lanjutkan task **Berikutnya**. Akhir task: perbarui Status dan Riwayat Sesi di `docs/progress.md`, lalu commit.
+- Dokumen tidak diketik ulang: setelah commit, Juna menyalin `docs/` dan `CLAUDE.md` ke repo-nya dengan `cp`.
 
 ## Referensi Dokumen (Baca Hanya Saat Dibutuhkan)
 

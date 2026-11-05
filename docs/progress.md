@@ -4,8 +4,17 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1
-- **Berikutnya:** T0.2 (Go module + struktur folder Clean Architecture)
+- **Selesai:** T0.1, T0.2 (T0.2 di folder Claude; menunggu Juna mengetik ulang)
+- **Berikutnya:** T0.3 (Gin base server + endpoint health check)
+- **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
+- **Lingkungan:** Docker sudah berjalan; `golangci-lint` dan `swag` dipasang saat dibutuhkan
+
+## Riwayat Sesi
+
+| Task | Hasil | Catatan |
+|---|---|---|
+| T0.1 | Monorepo, `.gitignore`, dan dokumen selaras | Rekomendasi desain Lev disetujui Juna; lihat tabel Keputusan |
+| T0.2 | Go module dan kerangka package di `backend/` | `go build`, `go vet`, dan `go test` lolos |
 
 ## Keputusan
 
@@ -20,6 +29,10 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 | Secret webhook per merchant, terenkripsi | Sesuai PRD; nilai asli dibutuhkan untuk signing, jadi tidak bisa di-hash |
 | API key tampil sekali, simpan prefix, bisa rotate | Yang disimpan hanya hash |
 | Prefix route `/api/v1` | Konsisten dengan Caddy dan memberi ruang versi API |
+| Module `github.com/itujun/payment-gateway-simulator/backend` | Sesuai lokasi repo GitHub; `go.mod` berada di `backend/` |
+| Package `handler/http` bernama `httphandler` | Tidak bentrok dengan `net/http` |
+| Folder `pkg/` tidak dibuat | Opsional di arsitektur; dibuat bila ada kode yang benar-benar dipakai proyek lain |
+| Sub-package usecase dibuat saat fiturnya dikerjakan | Tidak ada package kosong tanpa fungsi |
 
 ## Isu Terbuka
 
