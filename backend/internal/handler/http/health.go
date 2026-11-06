@@ -2,11 +2,12 @@ package httphandler
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
+	"go.uber.org/zap"
 )
 
 const (
@@ -38,7 +39,9 @@ func ready(checks []ReadinessCheck) gin.HandlerFunc {
 
 		for _, check := range checks {
 			if err := check.Ping(ctx); err != nil {
-				log.Printf("readiness check %s failed: %v", check.Name, err)
+				logger.FromContext(ctx).Error("readiness check failed",
+					zap.String("check", check.Name),
+					zap.Error(err))
 				c.Header("Retry-After", retryAfterSeconds)
 				writeError(c, http.StatusServiceUnavailable, codeServiceUnavailable, "Layanan belum siap")
 				return

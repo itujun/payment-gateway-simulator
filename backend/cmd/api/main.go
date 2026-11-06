@@ -15,8 +15,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
+	"go.uber.org/zap"
 )
 
 const (
@@ -29,16 +31,25 @@ const (
 )
 
 func main() {
-	if err := run(); err != nil {
+	// Dua kegagalan pertama memakai log standar: zap butuh config untuk dibuat.
+	cfg, err := config.Load()
+	if err != nil {
 		log.Fatal(err)
+	}
+	appLogger, err := logger.New(cfg.IsProduction())
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if err := run(cfg, appLogger); err != nil {
+		appLogger.Fatal("application stopped", zap.Error(err))
 	}
 }
 
-func run() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
+func run(cfg *config.Config, appLogger *zap.Logger) error {
+	// Error Sync diabaikan: stderr tidak mendukung sync di banyak sistem.
+	defer func() { _ = appLogger.Sync() }()
+
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -62,11 +73,11 @@ func run() error {
 	}
 	defer func() {
 		if err := redisClient.Close(); err != nil {
-			log.Printf("close redis: %v", err)
+			appLogger.Error("close redis failed", zap.Error(err))
 		}
 	}()
 
-	router, err := httphandler.NewRouter([]httphandler.ReadinessCheck{
+	router, err := httphandler.NewRouter(appLogger, []httphandler.ReadinessCheck{
 		{Name: "postgres", Ping: pool.Ping},
 		{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 	})
@@ -81,17 +92,18 @@ func run() error {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		ErrorLog:          zap.NewStdLog(appLogger),
 	}
 
-	return serve(ctx, server)
+	return serve(ctx, server, appLogger)
 }
 
 // serve menjalankan server sampai ctx selesai, lalu memberi request
 // yang sedang berjalan waktu untuk selesai sebelum proses berhenti.
-func serve(ctx context.Context, server *http.Server) error {
+func serve(ctx context.Context, server *http.Server, appLogger *zap.Logger) error {
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("server listening on %s", server.Addr)
+		appLogger.Info("server listening", zap.String("addr", server.Addr))
 		serverErr <- server.ListenAndServe()
 	}()
 
@@ -99,7 +111,7 @@ func serve(ctx context.Context, server *http.Server) error {
 	case err := <-serverErr:
 		return fmt.Errorf("listen: %w", err)
 	case <-ctx.Done():
-		log.Print("shutting down server")
+		appLogger.Info("shutting down server")
 	}
 
 	// Context baru, karena ctx sudah selesai dan akan langsung membatalkan Shutdown

@@ -5,12 +5,15 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
+	"go.uber.org/zap"
 )
 
 const apiPrefix = "/api/v1"
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
-func NewRouter(readinessChecks []ReadinessCheck) (*gin.Engine, error) {
+func NewRouter(log *zap.Logger, readinessChecks []ReadinessCheck) (*gin.Engine, error) {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 
@@ -20,7 +23,14 @@ func NewRouter(readinessChecks []ReadinessCheck) (*gin.Engine, error) {
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
-	router.Use(gin.CustomRecovery(handlePanic))
+	// Urutan penting: recovery di posisi terdalam, supaya panic tetap tercatat
+	// lengkap dengan request ID dan status 500. Writer nil mematikan log bawaan
+	// Gin, yang mencetak header request (hanya Authorization yang disamarkan).
+	router.Use(
+		middleware.RequestID(),
+		middleware.RequestLogger(log),
+		gin.CustomRecoveryWithWriter(nil, handlePanic),
+	)
 	router.NoRoute(handleNotFound)
 	router.NoMethod(handleMethodNotAllowed)
 
@@ -31,7 +41,10 @@ func NewRouter(readinessChecks []ReadinessCheck) (*gin.Engine, error) {
 	return router, nil
 }
 
-func handlePanic(c *gin.Context, _ any) {
+func handlePanic(c *gin.Context, recovered any) {
+	logger.FromContext(c.Request.Context()).Error("panic recovered",
+		zap.Any("panic", recovered),
+		zap.Stack("stack"))
 	writeError(c, http.StatusInternalServerError, codeInternalError, "Terjadi kesalahan pada server")
 }
 

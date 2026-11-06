@@ -51,6 +51,7 @@ backend/
 ├── cmd/api/main.go            # load config, wire dependency, start server + worker
 ├── internal/
 │   ├── config/                # load & validasi env var (fail fast kalau ada yang kosong)
+│   ├── logger/                # setup zap + logger per request lewat context
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
 │   ├── usecase/                # business logic: auth/, wallet/, payment/, refund/, webhook/
 │   ├── repository/

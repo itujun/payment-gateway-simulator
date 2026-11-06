@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 func TestServe_StopsCleanlyWhenContextIsCancelled(t *testing.T) {
@@ -12,7 +14,7 @@ func TestServe_StopsCleanlyWhenContextIsCancelled(t *testing.T) {
 	server := &http.Server{Addr: "127.0.0.1:0", ReadHeaderTimeout: time.Second}
 
 	result := make(chan error, 1)
-	go func() { result <- serve(ctx, server) }()
+	go func() { result <- serve(ctx, server, zap.NewNop()) }()
 
 	cancel()
 

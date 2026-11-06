@@ -4,8 +4,8 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1, T0.2, T0.3, T0.4, T0.5 (folder Claude dan repo Juna)
-- **Berikutnya:** T0.6 (zap + middleware request ID)
+- **Selesai:** T0.1, T0.2, T0.3, T0.4, T0.5, T0.6 (folder Claude dan repo Juna)
+- **Berikutnya:** T0.7 (Dockerfile + service app di compose)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` dan `swag` dipasang saat dibutuhkan
 
@@ -15,7 +15,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 - **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
 - **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
-- **Terakhir dicek (akhir T0.5):** `backend/` sama, kecuali komentar `Contoh make` dan baris baru di akhir file pada `Makefile` serta file SQL milik Juna (tidak berpengaruh).
+- **Terakhir dicek (akhir T0.6):** `backend/` sama, kecuali komentar `Contoh make` dan baris baru di akhir file pada `Makefile` serta file SQL milik Juna (tidak berpengaruh).
 - **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna; untuk uji, pakai container yang sudah hidup. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
 
 ## Pemahaman Juna
@@ -23,6 +23,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - **T0.3:** sudah membahas port, timeout server, pemisahan `main`/`run`/`serve`, sinyal, context, channel, goroutine, `select`, `httptest`, dan `-race`. Juna suka penjelasan singkat dengan analogi.
 - **T0.4:** sudah membahas `Ping` pada pool lazy, kebocoran password di error, `ReadinessCheck` sebagai fungsi, dan env terminal yang basi setelah `.env` berubah (`source` ulang).
 - **T0.5:** sudah membahas `include` dan `.PHONY` di Makefile, tipe `UUID`, jenis UUID v4/v7/v8, `CHECK` dan jebakan `NULL`, `TEXT` vs `VARCHAR` (255 kebiasaan MySQL), `TIMESTAMPTZ` (simpan momen UTC, zona hanya tampilan), `NUMERIC(19,2)` serta pembulatannya, dan waktu `CHECK` diperiksa.
+- **T0.6:** sudah membahas perbedaan config zap, sampling, stacktrace, `RFC3339Nano`, context dan `contextKey`, `zap.NewNop`, middleware dua lapis fungsi, regex request ID, urutan middleware, `fmt.Printf` dengan `go test -v`, `go vet`, `set -a`, dan dasar `curl`. Juna suka penjelasan per baris. Saat mengetik ulang sering ada salah ketik kecil dan bagian terlewat, jadi selalu cek `diff` per langkah; test yang lolos belum tentu berarti file sudah lengkap.
 
 ## Riwayat Sesi
 
@@ -32,8 +33,8 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | T0.2 | Go module dan kerangka package di `backend/` | `go build`, `go vet`, dan `go test` lolos |
 | T0.3 | Config, Gin router, `GET /api/v1/health`, graceful shutdown | Test lolos dengan `-race`; Juna mengetik ulang, mengganti respons health menjadi `{"status":"OK"}`, dan mengonfirmasi uji `curl`, `Ctrl+C`, serta fail fast |
 | T0.4 | pgx pool, client Redis, `GET /api/v1/ready`, compose minimal, `.env.example` | Test lolos dengan `-race`; uji binary: `/ready` 503 saat Redis/PostgreSQL mati dan pulih sendiri, `/health` tetap 200, fail fast, SIGTERM exit 0; Juna mengonfirmasi test lolos dan `/ready` 200, mengganti kredensial compose menjadi `paywaysim`, menambah `name` serta `container_name`, dan menguji `/ready` 503 saat Redis mati serta server gagal start tanpa Redis |
-
 | T0.5 | Migration `users`, `wallets`, `merchants` + `backend/Makefile` | Uji di database sementara: up, down bertahap, up ulang, parameter `n`, dan constraint (unique, check, FK) lolos; `id` terbukti UUIDv7; Juna mengetik ulang dan DB lokalnya di versi 3 |
+| T0.6 | `internal/logger` (zap), middleware `RequestID` dan `RequestLogger`, semua `log` standar diganti kecuali dua kegagalan sebelum zap ada | Test lolos dengan `-race`; uji binary mode production dan development: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `/ready` 503 tercatat dengan `request_id` saat Redis sementara dimatikan, SIGTERM exit 0, fail fast exit 1 tanpa password di log. Panic hanya diuji lewat test, karena belum ada route yang bisa panic. Juna mengetik ulang; `go test -race` lolos dan uji `curl` di server asli sesuai harapan: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `Ctrl+C` berhenti bersih |
 
 ## Keputusan
 
@@ -52,7 +53,13 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | Package `handler/http` bernama `httphandler` | Tidak bentrok dengan `net/http` |
 | Folder `pkg/` tidak dibuat | Opsional di arsitektur; dibuat bila ada kode yang benar-benar dipakai proyek lain |
 | Sub-package usecase dibuat saat fiturnya dikerjakan | Tidak ada package kosong tanpa fungsi |
-| `log` standar sementara di `main.go` | Diganti zap di T0.6 |
+| `log` standar hanya untuk gagal `config.Load` dan `logger.New` | Format zap bergantung pada config, jadi zap belum ada di dua titik itu |
+| Tanpa env `LOG_LEVEL` | Level mengikuti `APP_ENV`: debug di development, info di production; ditambah bila benar-benar dibutuhkan |
+| Sampling dan stacktrace otomatis zap dimatikan | Sampling membuang log berulang, padahal log transaksi harus lengkap; stack otomatis hanya menunjuk ke middleware, jadi stack dicatat manual saat panic |
+| `X-Request-ID` dari client dipakai bila cocok `^[A-Za-z0-9._-]{1,64}$`, selain itu dibuat UUID | Satu ID bisa ditelusuri lintas sistem tanpa membuka celah baris log palsu; ID hanya untuk penelusuran, tidak pernah untuk otorisasi |
+| Log request hanya mencatat path, tanpa query string | Query string bisa memuat data sensitif |
+| Writer recovery Gin `nil`, panic dicatat lewat zap | Log bawaan Gin mencetak header request dan hanya menyamarkan `Authorization` |
+| `error` response tidak memuat request ID | Format error tunggal tetap; ID tersedia di header `X-Request-ID` |
 | `/health` (proses hidup) dipisah dari `/ready` (PostgreSQL + Redis) | DB mati tidak membuat app dianggap rusak dan di-restart terus; disetujui Juna |
 | `docker-compose.yml` minimal dibuat di T0.4 | T0.4 dan T0.5 butuh infra hidup; disetujui Juna, service app tetap di T0.7 |
 | `DATABASE_URL` dan `REDIS_URL` wajib, gagal startup bila tidak terjangkau | Fail fast; ukuran pool diatur lewat `pool_max_conns` di `DATABASE_URL` bila perlu |
@@ -75,4 +82,6 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - Konfirmasi format signature Midtrans ke dokumentasi resmi (T1.12).
 - VPS dan domain dibutuhkan sebelum T4.6.
 - T0.7: `docker-compose.yml` sudah ada (postgres + redis); tinggal tambah service app. Kredensial `paywaysim` di compose hanya untuk lokal.
+- T4.4: `go-redis` menulis log sendiri (bukan JSON) saat koneksi putus. Arahkan ke zap lewat `redis.SetLogger` bila log production harus seragam.
+- T0.7: bila healthcheck Docker memanggil `/health`, log production akan ramai. Pertimbangkan menurunkan level route itu ke debug.
 - T0.7: set `stop_grace_period: 20s` di compose. `docker stop` default hanya menunggu 10 detik, lebih pendek dari `shutdownTimeout` 15 detik.
