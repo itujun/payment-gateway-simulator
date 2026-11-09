@@ -4,8 +4,8 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1 sampai T0.6 (folder Claude dan repo Juna), T0.7 (folder Claude)
-- **Berikutnya:** Juna mengetik ulang T0.7, lalu T0.8 (GitHub Actions CI)
+- **Selesai:** T0.1 sampai T0.7 (folder Claude dan repo Juna)
+- **Berikutnya:** T0.8 (GitHub Actions CI: lint → test → build)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` dan `swag` dipasang saat dibutuhkan
 
@@ -15,7 +15,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 - **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
 - **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
-- **Terakhir dicek (akhir T0.6):** `backend/` sama, kecuali komentar `Contoh make` dan baris baru di akhir file pada `Makefile` serta file SQL milik Juna (tidak berpengaruh).
+- **Terakhir dicek (akhir T0.7):** `backend/` dan `docker-compose.yml` sama, kecuali `Makefile` milik Juna: komentar `Contoh make` dan satu baris berisi tab di akhir file (tidak berpengaruh; Juna boleh merapikan lewat commit baru). File SQL Juna kini diakhiri baris baru, sama dengan folder Claude.
 - **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna. Untuk uji stack lengkap, pakai project terpisah (`-p paywaysim-t07`) dengan file override di scratchpad yang me-reset `container_name` (`!reset null`) dan mengganti port (`!override`), lalu `down -v` project itu saja. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
 
 ## Pemahaman Juna
@@ -24,6 +24,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - **T0.4:** sudah membahas `Ping` pada pool lazy, kebocoran password di error, `ReadinessCheck` sebagai fungsi, dan env terminal yang basi setelah `.env` berubah (`source` ulang).
 - **T0.5:** sudah membahas `include` dan `.PHONY` di Makefile, tipe `UUID`, jenis UUID v4/v7/v8, `CHECK` dan jebakan `NULL`, `TEXT` vs `VARCHAR` (255 kebiasaan MySQL), `TIMESTAMPTZ` (simpan momen UTC, zona hanya tampilan), `NUMERIC(19,2)` serta pembulatannya, dan waktu `CHECK` diperiksa.
 - **T0.6:** sudah membahas perbedaan config zap, sampling, stacktrace, `RFC3339Nano`, context dan `contextKey`, `zap.NewNop`, middleware dua lapis fungsi, regex request ID, urutan middleware, `fmt.Printf` dengan `go test -v`, `go vet`, `set -a`, dan dasar `curl`. Juna suka penjelasan per baris. Saat mengetik ulang sering ada salah ketik kecil dan bagian terlewat, jadi selalu cek `diff` per langkah; test yang lolos belum tentu berarti file sudah lengkap.
+- **T0.7:** sudah membahas multi-stage build, cache layer `go mod download`, `--mount=type=cache`, `CGO_ENABLED=0`, distroless nonroot, exec form `ENTRYPOINT` dan PID 1, anchor YAML, `depends_on` dengan `condition`, `stop_grace_period`, `docker compose config --quiet`, final newline, serta `--amend` hanya untuk commit yang belum di-push (sudah di-push → commit baru, jangan force push). Sebelum melaporkan push selesai, cek `git status -sb`.
 
 ## Riwayat Sesi
 
@@ -35,7 +36,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | T0.4 | pgx pool, client Redis, `GET /api/v1/ready`, compose minimal, `.env.example` | Test lolos dengan `-race`; uji binary: `/ready` 503 saat Redis/PostgreSQL mati dan pulih sendiri, `/health` tetap 200, fail fast, SIGTERM exit 0; Juna mengonfirmasi test lolos dan `/ready` 200, mengganti kredensial compose menjadi `paywaysim`, menambah `name` serta `container_name`, dan menguji `/ready` 503 saat Redis mati serta server gagal start tanpa Redis |
 | T0.5 | Migration `users`, `wallets`, `merchants` + `backend/Makefile` | Uji di database sementara: up, down bertahap, up ulang, parameter `n`, dan constraint (unique, check, FK) lolos; `id` terbukti UUIDv7; Juna mengetik ulang dan DB lokalnya di versi 3 |
 | T0.6 | `internal/logger` (zap), middleware `RequestID` dan `RequestLogger`, semua `log` standar diganti kecuali dua kegagalan sebelum zap ada | Test lolos dengan `-race`; uji binary mode production dan development: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `/ready` 503 tercatat dengan `request_id` saat Redis sementara dimatikan, SIGTERM exit 0, fail fast exit 1 tanpa password di log. Panic hanya diuji lewat test, karena belum ada route yang bisa panic. Juna mengetik ulang; `go test -race` lolos dan uji `curl` di server asli sesuai harapan: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `Ctrl+C` berhenti bersih |
-| T0.7 | `backend/Dockerfile` multi-stage (distroless nonroot), `backend/.dockerignore`, service `migrate` dan `api` di compose | Diuji di project compose terpisah: migrate memasang versi 3 lalu exit 0; `api` start setelah migrate selesai; `/health` dan `/ready` 200; image jalan sebagai UID 65532 (binary 19 MB); `docker stop` exit 0 kurang dari 1 detik; `up` ulang membuat migrate `no change`; Redis mati membuat api exit 1 (fail fast). Container dan volume Juna tidak tersentuh |
+| T0.7 | `backend/Dockerfile` multi-stage (distroless nonroot), `backend/.dockerignore`, service `migrate` dan `api` di compose | Diuji di project compose terpisah: migrate memasang versi 3 lalu exit 0; `api` start setelah migrate selesai; `/health` dan `/ready` 200; image jalan sebagai UID 65532 (binary 19 MB); `docker stop` exit 0 kurang dari 1 detik; `up` ulang membuat migrate `no change`; Redis mati membuat api exit 1 (fail fast). Container dan volume Juna tidak tersentuh. Juna mengetik ulang (salah ketik `type=cached` membuat build gagal, sudah diperbaiki) dan melaporkan semua uji lolos: build, migrate `no change`, `/ready` 200, `stop` exit 0. Di-push sebagai `4e09093` + `fd406a6` (final newline) |
 
 ## Keputusan
 
