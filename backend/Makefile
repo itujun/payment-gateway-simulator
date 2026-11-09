@@ -4,7 +4,14 @@
 MIGRATIONS_DIR := db/migrations
 MIGRATE := migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)"
 
-.PHONY: migrate-up migrate-down migrate-version migrate-create
+.PHONY: lint test migrate-up migrate-down migrate-version migrate-create
+
+# Perintah yang sama dijalankan CI (.github/workflows/ci.yml).
+lint:
+	golangci-lint run ./...
+
+test:
+	go test -race ./...
 
 # Tanpa n: semua migration yang belum jalan. Contoh: make migrate-up n=2
 migrate-up:
@@ -20,4 +27,3 @@ migrate-version:
 # Contoh make migrate-create name=create_refresh_tokens
 migrate-create:
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
-	

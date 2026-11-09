@@ -1,0 +1,31 @@
+# Config golangci-lint v2. Jalankan dari backend/: make lint
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose # response body HTTP wajib ditutup (client webhook, Midtrans)
+    - errorlint # bandingkan error dengan errors.Is/As, bukan ==
+    - gosec # pola kode yang tidak aman
+    - misspell # salah eja kata bahasa Inggris di komentar dan string
+    - noctx # request HTTP wajib membawa context
+    - nolintlint # //nolint wajib menyebut linter dan alasannya
+    - sqlclosecheck # rows dan statement SQL wajib ditutup
+    - unconvert # konversi tipe yang tidak perlu
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Test memakai kredensial palsu dan request httptest sisi server.
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

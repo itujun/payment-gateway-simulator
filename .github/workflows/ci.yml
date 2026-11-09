@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Token bawaan hanya bisa membaca repo. Push image ke ghcr.io (T4.7) menambah izin di job-nya sendiri.
+permissions:
+  contents: read
+
+# Push baru ke PR yang sama membatalkan run lama. Run di main tidak dibatalkan, jadi tiap commit tetap dicek.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      # Versi sama dengan golangci-lint di laptop, supaya hasil lokal dan CI sama.
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: backend
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      # Gagal bila go.mod/go.sum belum dirapikan dengan go mod tidy.
+      - run: go mod tidy -diff
+      - run: make test
+
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: paywaysim
+          POSTGRES_PASSWORD: paywaysim
+          POSTGRES_DB: paywaysim
+        ports:
+          - 5432:5432
+        # Step baru jalan setelah PostgreSQL siap menerima koneksi.
+        options: >-
+          --health-cmd "pg_isready -U paywaysim -d paywaysim"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://paywaysim:paywaysim@localhost:5432/paywaysim?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      # up, down semua, lalu up lagi: file down yang lupa menghapus tabel membuat up kedua gagal.
+      - name: Migrate up, down, up
+        run: |
+          migrate() {
+            docker run --rm --network host \
+              -v "$PWD/db/migrations:/migrations:ro" \
+              migrate/migrate:v4.19.1 \
+              -path /migrations -database "$DATABASE_URL" "$@"
+          }
+          migrate up
+          migrate down -all
+          migrate up
+
+  build:
+    needs: [lint, test, migrations]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # Hanya build, belum push (push ke ghcr.io di T4.7). Cache layer disimpan di cache GitHub Actions.
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: false
+          tags: paywaysim-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
