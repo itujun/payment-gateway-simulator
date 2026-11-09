@@ -12,7 +12,7 @@ coverage.out
 node_modules/
 frontend/dist/
 
-# Editor & DS
+# Editor & OS
 .idea/
 .vscode/
 .DS_Store
