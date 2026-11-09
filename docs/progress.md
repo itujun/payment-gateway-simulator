@@ -4,8 +4,8 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1, T0.2, T0.3, T0.4, T0.5, T0.6 (folder Claude dan repo Juna)
-- **Berikutnya:** T0.7 (Dockerfile + service app di compose)
+- **Selesai:** T0.1 sampai T0.6 (folder Claude dan repo Juna), T0.7 (folder Claude)
+- **Berikutnya:** Juna mengetik ulang T0.7, lalu T0.8 (GitHub Actions CI)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` dan `swag` dipasang saat dibutuhkan
 
@@ -16,7 +16,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
 - **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
 - **Terakhir dicek (akhir T0.6):** `backend/` sama, kecuali komentar `Contoh make` dan baris baru di akhir file pada `Makefile` serta file SQL milik Juna (tidak berpengaruh).
-- **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna; untuk uji, pakai container yang sudah hidup. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
+- **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna. Untuk uji stack lengkap, pakai project terpisah (`-p paywaysim-t07`) dengan file override di scratchpad yang me-reset `container_name` (`!reset null`) dan mengganti port (`!override`), lalu `down -v` project itu saja. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
 
 ## Pemahaman Juna
 
@@ -35,6 +35,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | T0.4 | pgx pool, client Redis, `GET /api/v1/ready`, compose minimal, `.env.example` | Test lolos dengan `-race`; uji binary: `/ready` 503 saat Redis/PostgreSQL mati dan pulih sendiri, `/health` tetap 200, fail fast, SIGTERM exit 0; Juna mengonfirmasi test lolos dan `/ready` 200, mengganti kredensial compose menjadi `paywaysim`, menambah `name` serta `container_name`, dan menguji `/ready` 503 saat Redis mati serta server gagal start tanpa Redis |
 | T0.5 | Migration `users`, `wallets`, `merchants` + `backend/Makefile` | Uji di database sementara: up, down bertahap, up ulang, parameter `n`, dan constraint (unique, check, FK) lolos; `id` terbukti UUIDv7; Juna mengetik ulang dan DB lokalnya di versi 3 |
 | T0.6 | `internal/logger` (zap), middleware `RequestID` dan `RequestLogger`, semua `log` standar diganti kecuali dua kegagalan sebelum zap ada | Test lolos dengan `-race`; uji binary mode production dan development: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `/ready` 503 tercatat dengan `request_id` saat Redis sementara dimatikan, SIGTERM exit 0, fail fast exit 1 tanpa password di log. Panic hanya diuji lewat test, karena belum ada route yang bisa panic. Juna mengetik ulang; `go test -race` lolos dan uji `curl` di server asli sesuai harapan: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `Ctrl+C` berhenti bersih |
+| T0.7 | `backend/Dockerfile` multi-stage (distroless nonroot), `backend/.dockerignore`, service `migrate` dan `api` di compose | Diuji di project compose terpisah: migrate memasang versi 3 lalu exit 0; `api` start setelah migrate selesai; `/health` dan `/ready` 200; image jalan sebagai UID 65532 (binary 19 MB); `docker stop` exit 0 kurang dari 1 detik; `up` ulang membuat migrate `no change`; Redis mati membuat api exit 1 (fail fast). Container dan volume Juna tidak tersentuh |
 
 ## Keputusan
 
@@ -72,16 +73,20 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | Migration dijalankan lewat CLI `migrate` + Makefile | Tidak menambah dependency ke binary; `make` memakai `@` supaya `DATABASE_URL` (ada password) tidak tercetak |
 | Waktu disimpan UTC, dikonversi ke WIB hanya di frontend | Satu acuan untuk log, DB, dan API; siap banyak zona; tidak bergantung setting server |
 | `make migrate-down` default satu langkah, `n=N` untuk lebih | `down` tanpa angka berarti mundur sampai habis; default aman, jumlah lebih harus ditulis jelas. Diminta Juna |
+| Image akhir `gcr.io/distroless/static-debian13:nonroot` | Tanpa shell dan package manager, jalan sebagai non-root; binary statis (`CGO_ENABLED=0`). Debug lewat log, bukan `docker exec sh`. Disetujui Juna |
+| Migration lewat service `migrate` (`migrate/migrate:v4.19.1`) sekali jalan; `api` menunggu `service_completed_successfully` | Binary tetap tanpa dependency migrate, versi CLI sama dengan di host, dan pola yang sama dipakai di VPS (T4.6). Disetujui Juna |
+| Healthcheck Docker untuk `api` ditunda ke T4.6 | Belum ada service yang menunggu `api` sehat; distroless tidak punya `wget`, jadi butuh subcommand di binary. Disetujui Juna |
+| `api` di compose memakai `APP_ENV=development` dan `DATABASE_URL` lewat anchor YAML `x-database-url` | Compose ini untuk dev lokal; satu URL dipakai `migrate` dan `api` (DRY). Compose production dibuat terpisah di T4.6 |
+| `stop_grace_period: 20s` | Lebih lama dari `shutdownTimeout` 15 detik; default `docker stop` hanya 10 detik lalu SIGKILL |
 
 ## Isu Terbuka
 
-- T0.7/T4.6: tentukan kapan migration jalan saat deploy (rekomendasi: service `migrate` sekali jalan di compose, sebelum `api`).
 - `DATABASE_URL`: `pool_max_conns` tidak bisa ditaruh di URL selama migrate memakainya, karena driver `postgres` menolak dengan `unrecognized configuration parameter`. Bila pool perlu diatur, pisahkan lewat config.
 - T1.2: normalisasi email ke huruf kecil sebelum simpan. `UNIQUE` pada `TEXT` peka huruf besar, jadi `A@x.id` dan `a@x.id` bisa jadi dua akun.
 - T1.2: `callback_url` di `merchants` `NOT NULL`, padahal US5.3 mengaturnya dari dashboard. Putuskan: wajib saat register atau jadi nullable lewat migration baru.
 - Konfirmasi format signature Midtrans ke dokumentasi resmi (T1.12).
 - VPS dan domain dibutuhkan sebelum T4.6.
-- T0.7: `docker-compose.yml` sudah ada (postgres + redis); tinggal tambah service app. Kredensial `paywaysim` di compose hanya untuk lokal.
 - T4.4: `go-redis` menulis log sendiri (bukan JSON) saat koneksi putus. Arahkan ke zap lewat `redis.SetLogger` bila log production harus seragam.
-- T0.7: bila healthcheck Docker memanggil `/health`, log production akan ramai. Pertimbangkan menurunkan level route itu ke debug.
-- T0.7: set `stop_grace_period: 20s` di compose. `docker stop` default hanya menunggu 10 detik, lebih pendek dari `shutdownTimeout` 15 detik.
+- T4.6: compose production terpisah (`APP_ENV=production`, secret dari `.env` VPS, tanpa port DB/Redis terbuka, `restart: unless-stopped`, image dari `ghcr.io`, healthcheck `api` lewat subcommand binary). Bila healthcheck memanggil `/health`, turunkan level log route itu ke debug supaya log tidak ramai.
+- T0.8: pin image di Dockerfile dan compose ke digest (`@sha256:...`) bila ingin build reproducible; sekarang masih pakai tag.
+- Mode development di container mencetak banner `[GIN-debug]`; wajar untuk lokal, hilang di production.

@@ -1,0 +1,8 @@
+# File yang tidak perlu masuk build context image.
+bin/
+*.test
+coverage.out
+.env
+.env.*
+Dockerfile
+.dockerignore

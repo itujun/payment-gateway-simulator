@@ -1,5 +1,10 @@
-# Infra lokal untuk development. Service app menyusul di T0.7.
+# Dev lokal. Infra saja (untuk go run): docker compose up -d postgres redis
+# Semua service: docker compose up -d --build
 name: payment-gateway-simulator
+
+# Kredensial lokal saja. Host "postgres" adalah nama service di network compose.
+x-database-url: &database-url postgres://paywaysim:paywaysim@postgres:5432/paywaysim?sslmode=disable
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -28,6 +33,39 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Jalan sekali sampai semua migration terpasang, lalu berhenti.
+  migrate:
+    image: migrate/migrate:v4.19.1
+    container_name: paywaysim-migrate
+    volumes:
+      - ./backend/db/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", *database-url, "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./backend
+    image: paywaysim-api:dev
+    container_name: paywaysim-api
+    environment:
+      APP_ENV: development
+      PORT: "8080"
+      DATABASE_URL: *database-url
+      REDIS_URL: redis://redis:6379/0
+    # Bentrok dengan go run di host karena port sama; jalankan salah satu saja.
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Lebih lama dari shutdownTimeout (15 detik) di main.go; default docker stop hanya 10 detik.
+    stop_grace_period: 20s
 
 volumes:
   postgres-data:
