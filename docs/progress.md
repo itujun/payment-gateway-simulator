@@ -4,10 +4,10 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1 sampai T0.7 (folder Claude dan repo Juna)
-- **Berikutnya:** T0.8 (GitHub Actions CI: lint → test → build)
+- **Selesai:** T0.1 sampai T0.7 (folder Claude dan repo Juna); T0.8 di folder Claude
+- **Berikutnya:** Juna mengetik ulang T0.8, push, lalu cek run CI pertama di tab Actions. Setelah itu T0.9 (Vite + React + TypeScript + Tailwind v4 + shadcn/ui)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
-- **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` dan `swag` dipasang saat dibutuhkan
+- **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` v2.15.0 terpasang di `~/go/bin` (dibangun dengan go1.27.3); `swag` dipasang saat dibutuhkan
 
 ## Sinkronisasi
 
@@ -15,7 +15,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 - **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
 - **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
-- **Terakhir dicek (akhir T0.7):** `backend/` dan `docker-compose.yml` sama, kecuali `Makefile` milik Juna: komentar `Contoh make` dan satu baris berisi tab di akhir file (tidak berpengaruh; Juna boleh merapikan lewat commit baru). File SQL Juna kini diakhiri baris baru, sama dengan folder Claude.
+- **Terakhir dicek (awal T0.8):** `backend/` dan `docker-compose.yml` sama, kecuali `Makefile` milik Juna: komentar `Contoh make` dan satu baris berisi tab di akhir file (tidak berpengaruh; Juna boleh merapikan lewat commit baru). File SQL Juna kini diakhiri baris baru, sama dengan folder Claude.
 - **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna. Untuk uji stack lengkap, pakai project terpisah (`-p paywaysim-t07`) dengan file override di scratchpad yang me-reset `container_name` (`!reset null`) dan mengganti port (`!override`), lalu `down -v` project itu saja. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
 
 ## Pemahaman Juna
@@ -37,6 +37,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | T0.5 | Migration `users`, `wallets`, `merchants` + `backend/Makefile` | Uji di database sementara: up, down bertahap, up ulang, parameter `n`, dan constraint (unique, check, FK) lolos; `id` terbukti UUIDv7; Juna mengetik ulang dan DB lokalnya di versi 3 |
 | T0.6 | `internal/logger` (zap), middleware `RequestID` dan `RequestLogger`, semua `log` standar diganti kecuali dua kegagalan sebelum zap ada | Test lolos dengan `-race`; uji binary mode production dan development: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `/ready` 503 tercatat dengan `request_id` saat Redis sementara dimatikan, SIGTERM exit 0, fail fast exit 1 tanpa password di log. Panic hanya diuji lewat test, karena belum ada route yang bisa panic. Juna mengetik ulang; `go test -race` lolos dan uji `curl` di server asli sesuai harapan: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `Ctrl+C` berhenti bersih |
 | T0.7 | `backend/Dockerfile` multi-stage (distroless nonroot), `backend/.dockerignore`, service `migrate` dan `api` di compose | Diuji di project compose terpisah: migrate memasang versi 3 lalu exit 0; `api` start setelah migrate selesai; `/health` dan `/ready` 200; image jalan sebagai UID 65532 (binary 19 MB); `docker stop` exit 0 kurang dari 1 detik; `up` ulang membuat migrate `no change`; Redis mati membuat api exit 1 (fail fast). Container dan volume Juna tidak tersentuh. Juna mengetik ulang (salah ketik `type=cached` membuat build gagal, sudah diperbaiki) dan melaporkan semua uji lolos: build, migrate `no change`, `/ready` 200, `stop` exit 0. Di-push sebagai `4e09093` + `fd406a6` (final newline) |
+| T0.8 | `.github/workflows/ci.yml` (`lint` ∥ `test` ∥ `migrations` → `build`), `.github/dependabot.yml`, `backend/.golangci.yml`, target `make lint`/`make test` | Lokal: `golangci-lint config verify` lolos dan `make lint` 0 temuan tanpa mengubah file Go; `make test` lolos dengan `-race`; `go mod tidy -diff` bersih; YAML ketiga file valid; job `migrations` disimulasikan dengan perintah yang sama di container PostgreSQL 18 sementara (up 1-3, down semua, up 1-3, versi 3), lalu container dihapus. Run CI asli baru bisa dicek setelah Juna push |
 
 ## Keputusan
 
@@ -79,6 +80,12 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | Healthcheck Docker untuk `api` ditunda ke T4.6 | Belum ada service yang menunggu `api` sehat; distroless tidak punya `wget`, jadi butuh subcommand di binary. Disetujui Juna |
 | `api` di compose memakai `APP_ENV=development` dan `DATABASE_URL` lewat anchor YAML `x-database-url` | Compose ini untuk dev lokal; satu URL dipakai `migrate` dan `api` (DRY). Compose production dibuat terpisah di T4.6 |
 | `stop_grace_period: 20s` | Lebih lama dari `shutdownTimeout` 15 detik; default `docker stop` hanya 10 detik lalu SIGKILL |
+| CI: `lint`, `test`, `migrations` paralel, `build` menunggu ketiganya | Hasil lebih cepat keluar, dan semua error terlihat dalam satu push. Disetujui Juna |
+| Action dipin ke tag mayor (`@v7`), versi baru lewat Dependabot (actions, gomod, docker; mingguan, dikelompokkan) | Mudah dibaca dan diketik ulang; semua action dari publisher terverifikasi. Pin SHA lebih tahan supply-chain attack, tapi 40 karakter rawan salah ketik. Disetujui Juna |
+| Job `migrations`: up → down semua → up di PostgreSQL 18 (service container), lewat image `migrate/migrate:v4.19.1` | File down yang tidak lengkap ketahuan di PR; tanpa memasang CLI di runner, versi sama dengan compose. Disetujui Juna |
+| golangci-lint v2.15.0, `default: standard` + bodyclose, errorlint, gosec, misspell, noctx, nolintlint, sqlclosecheck, unconvert; gosec dan noctx dikecualikan di `_test.go` | Linter dipilih yang relevan untuk HTTP client, SQL, dan keamanan; di test, kredensial palsu dan request `httptest` hanya memicu alarm palsu |
+| goimports tanpa `local-prefixes` | Grup import internal terpisah hanya soal gaya, padahal mewajibkannya berarti mengubah 6 file yang sudah diketik |
+| Build image di CI tanpa push, cache `type=gha` | Push ke ghcr.io beserta izin `packages: write` masuk di T4.7 |
 
 ## Isu Terbuka
 
@@ -89,5 +96,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - VPS dan domain dibutuhkan sebelum T4.6.
 - T4.4: `go-redis` menulis log sendiri (bukan JSON) saat koneksi putus. Arahkan ke zap lewat `redis.SetLogger` bila log production harus seragam.
 - T4.6: compose production terpisah (`APP_ENV=production`, secret dari `.env` VPS, tanpa port DB/Redis terbuka, `restart: unless-stopped`, image dari `ghcr.io`, healthcheck `api` lewat subcommand binary). Bila healthcheck memanggil `/health`, turunkan level log route itu ke debug supaya log tidak ramai.
-- T0.8: pin image di Dockerfile dan compose ke digest (`@sha256:...`) bila ingin build reproducible; sekarang masih pakai tag.
+- Pin image di Dockerfile dan compose ke digest (`@sha256:...`) bila ingin build reproducible; sekarang masih pakai tag. Dependabot (docker) sudah memantau tag di `backend/Dockerfile`; compose belum ikut dipantau.
+- CI belum punya path filter. Saat `frontend/` ada (T0.9/T0.10), tambahkan job frontend; pertimbangkan path filter per job supaya perubahan frontend tidak menjalankan job backend.
+- Branch protection di GitHub (wajib CI hijau sebelum merge) bisa diaktifkan Juna setelah run CI pertama berhasil.
 - Mode development di container mencetak banner `[GIN-debug]`; wajar untuk lokal, hilang di production.

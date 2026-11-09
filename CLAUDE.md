@@ -29,6 +29,8 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Siapkan env lokal (sekali, dari root): `cp .env.example .env`
 - Jalankan server dev (dari `backend/`): `set -a; source ../.env; set +a; go run ./cmd/api/main.go`
 - Jalankan unit test (dari `backend/`): `go test -v -race ./...`
+- Lint (dari `backend/`): `make lint` (golangci-lint v2.15.0, sama dengan CI; pasang: `GOTOOLCHAIN=go1.27.3 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`). `make test` = test yang dijalankan CI
+- CI (`.github/workflows/ci.yml`): `lint` ∥ `test` ∥ `migrations` (up → down semua → up di PostgreSQL 18) → `build` image. Naikkan versi golangci-lint di workflow dan perintah pasang di atas bersamaan
 - Generate Swagger/OpenAPI (dari `backend/`): `make docs` (swag v1 → `internal/apidocs`, Swagger UI di `/api/docs/` bila `ENABLE_API_DOCS=true`)
 
 ## Aturan Clean Architecture (WAJIB)
