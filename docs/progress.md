@@ -4,8 +4,8 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** T0.1 sampai T0.7 (folder Claude dan repo Juna); T0.8 di folder Claude
-- **Berikutnya:** Juna mengetik ulang T0.8, push, lalu cek run CI pertama di tab Actions. Setelah itu T0.9 (Vite + React + TypeScript + Tailwind v4 + shadcn/ui)
+- **Selesai:** T0.1 sampai T0.8 (folder Claude dan repo Juna); CI hijau di GitHub
+- **Berikutnya:** T0.9 (Vite + React + TypeScript + Tailwind v4 + shadcn/ui)
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Docker sudah berjalan; CLI `migrate` v4.19.1 terpasang; `golangci-lint` v2.15.0 terpasang di `~/go/bin` (dibangun dengan go1.27.3); `swag` dipasang saat dibutuhkan
 
@@ -15,7 +15,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 - **Awal sesi:** jalankan `diff -r payment-gateway-simulator-claude/backend payment-gateway-simulator/backend` dari folder induk (hanya membaca). Laporkan perbedaannya dan samakan folder Claude sebelum task baru. Salah ketik jangan ikut disalin; beri tahu Juna.
 - **Akhir task:** perbarui file ini, commit di folder Claude, lalu ingatkan Juna menyalin `docs/` dan `CLAUDE.md`, commit, dan push.
-- **Terakhir dicek (awal T0.8):** `backend/` dan `docker-compose.yml` sama, kecuali `Makefile` milik Juna: komentar `Contoh make` dan satu baris berisi tab di akhir file (tidak berpengaruh; Juna boleh merapikan lewat commit baru). File SQL Juna kini diakhiri baris baru, sama dengan folder Claude.
+- **Terakhir dicek (akhir T0.8):** seluruh repo (kecuali `.git` dan `.env`) sama, kecuali dua hal kosmetik di repo Juna: komentar `# Contoh make` tanpa titik dua di `backend/Makefile`, dan `.gitignore` belum diakhiri newline (commit `b88f4da` hanya memperbaiki `OS`; newline menyusul lewat commit baru).
 - **Compose:** `name` dan `container_name` sama di kedua folder, jadi keduanya memakai container dan volume yang sama. Jangan jalankan `docker compose down -v` dari folder Claude tanpa izin Juna. Untuk uji stack lengkap, pakai project terpisah (`-p paywaysim-t07`) dengan file override di scratchpad yang me-reset `container_name` (`!reset null`) dan mengganti port (`!override`), lalu `down -v` project itu saja. Uji migration di database sementara, lalu hapus; `migrate version` pun membuat tabel `schema_migrations`, jadi jangan arahkan ke DB `paywaysim` milik Juna.
 
 ## Pemahaman Juna
@@ -25,6 +25,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - **T0.5:** sudah membahas `include` dan `.PHONY` di Makefile, tipe `UUID`, jenis UUID v4/v7/v8, `CHECK` dan jebakan `NULL`, `TEXT` vs `VARCHAR` (255 kebiasaan MySQL), `TIMESTAMPTZ` (simpan momen UTC, zona hanya tampilan), `NUMERIC(19,2)` serta pembulatannya, dan waktu `CHECK` diperiksa.
 - **T0.6:** sudah membahas perbedaan config zap, sampling, stacktrace, `RFC3339Nano`, context dan `contextKey`, `zap.NewNop`, middleware dua lapis fungsi, regex request ID, urutan middleware, `fmt.Printf` dengan `go test -v`, `go vet`, `set -a`, dan dasar `curl`. Juna suka penjelasan per baris. Saat mengetik ulang sering ada salah ketik kecil dan bagian terlewat, jadi selalu cek `diff` per langkah; test yang lolos belum tentu berarti file sudah lengkap.
 - **T0.7:** sudah membahas multi-stage build, cache layer `go mod download`, `--mount=type=cache`, `CGO_ENABLED=0`, distroless nonroot, exec form `ENTRYPOINT` dan PID 1, anchor YAML, `depends_on` dengan `condition`, `stop_grace_period`, `docker compose config --quiet`, final newline, serta `--amend` hanya untuk commit yang belum di-push (sudah di-push → commit baru, jangan force push). Sebelum melaporkan push selesai, cek `git status -sb`.
+- **T0.8:** sudah membahas `permissions` token CI, `concurrency`, job paralel dengan `needs`, service container, `--network host` (host `localhost`, bukan nama service compose), `github.event_name` vs `github.event.name` (yang kedua kosong tanpa error), `go mod tidy -diff`, `nolintlint`, pengecualian linter untuk `_test.go`, Dependabot, Conventional Commits, dan satu commit untuk satu hal. Dua bug T0.8 (host `postgres` dan `event.name`) lolos lint lokal dan YAML valid, jadi untuk workflow selalu cek `diff`, jangan hanya mengandalkan validator.
 
 ## Riwayat Sesi
 
@@ -37,7 +38,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 | T0.5 | Migration `users`, `wallets`, `merchants` + `backend/Makefile` | Uji di database sementara: up, down bertahap, up ulang, parameter `n`, dan constraint (unique, check, FK) lolos; `id` terbukti UUIDv7; Juna mengetik ulang dan DB lokalnya di versi 3 |
 | T0.6 | `internal/logger` (zap), middleware `RequestID` dan `RequestLogger`, semua `log` standar diganti kecuali dua kegagalan sebelum zap ada | Test lolos dengan `-race`; uji binary mode production dan development: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `/ready` 503 tercatat dengan `request_id` saat Redis sementara dimatikan, SIGTERM exit 0, fail fast exit 1 tanpa password di log. Panic hanya diuji lewat test, karena belum ada route yang bisa panic. Juna mengetik ulang; `go test -race` lolos dan uji `curl` di server asli sesuai harapan: ID valid dipakai ulang, ID tidak valid diganti, query string tidak masuk log, `Ctrl+C` berhenti bersih |
 | T0.7 | `backend/Dockerfile` multi-stage (distroless nonroot), `backend/.dockerignore`, service `migrate` dan `api` di compose | Diuji di project compose terpisah: migrate memasang versi 3 lalu exit 0; `api` start setelah migrate selesai; `/health` dan `/ready` 200; image jalan sebagai UID 65532 (binary 19 MB); `docker stop` exit 0 kurang dari 1 detik; `up` ulang membuat migrate `no change`; Redis mati membuat api exit 1 (fail fast). Container dan volume Juna tidak tersentuh. Juna mengetik ulang (salah ketik `type=cached` membuat build gagal, sudah diperbaiki) dan melaporkan semua uji lolos: build, migrate `no change`, `/ready` 200, `stop` exit 0. Di-push sebagai `4e09093` + `fd406a6` (final newline) |
-| T0.8 | `.github/workflows/ci.yml` (`lint` ∥ `test` ∥ `migrations` → `build`), `.github/dependabot.yml`, `backend/.golangci.yml`, target `make lint`/`make test` | Lokal: `golangci-lint config verify` lolos dan `make lint` 0 temuan tanpa mengubah file Go; `make test` lolos dengan `-race`; `go mod tidy -diff` bersih; YAML ketiga file valid; job `migrations` disimulasikan dengan perintah yang sama di container PostgreSQL 18 sementara (up 1-3, down semua, up 1-3, versi 3), lalu container dihapus. Run CI asli baru bisa dicek setelah Juna push |
+| T0.8 | `.github/workflows/ci.yml` (`lint` ∥ `test` ∥ `migrations` → `build`), `.github/dependabot.yml`, `backend/.golangci.yml`, target `make lint`/`make test` | Lokal: `golangci-lint config verify` lolos dan `make lint` 0 temuan tanpa mengubah file Go; `make test` lolos dengan `-race`; `go mod tidy -diff` bersih; YAML ketiga file valid; job `migrations` disimulasikan dengan perintah yang sama di container PostgreSQL 18 sementara (up 1-3, down semua, up 1-3, versi 3), lalu container dihapus. Juna mengetik ulang; dari cek `diff` Lev, Juna memperbaiki host `postgres` → `localhost` di `DATABASE_URL` job `migrations`, `github.event.name` → `github.event_name`, dan `nolintlint` kembali `true`. Di-push sebagai `2b8528f` (ci), `b88f4da` (style `.gitignore`), dan `8b322e5` (docs); keempat job hijau di tab Actions |
 
 ## Keputusan
 
@@ -98,5 +99,5 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 - T4.6: compose production terpisah (`APP_ENV=production`, secret dari `.env` VPS, tanpa port DB/Redis terbuka, `restart: unless-stopped`, image dari `ghcr.io`, healthcheck `api` lewat subcommand binary). Bila healthcheck memanggil `/health`, turunkan level log route itu ke debug supaya log tidak ramai.
 - Pin image di Dockerfile dan compose ke digest (`@sha256:...`) bila ingin build reproducible; sekarang masih pakai tag. Dependabot (docker) sudah memantau tag di `backend/Dockerfile`; compose belum ikut dipantau.
 - CI belum punya path filter. Saat `frontend/` ada (T0.9/T0.10), tambahkan job frontend; pertimbangkan path filter per job supaya perubahan frontend tidak menjalankan job backend.
-- Branch protection di GitHub (wajib CI hijau sebelum merge) bisa diaktifkan Juna setelah run CI pertama berhasil.
+- Branch protection di GitHub (wajib CI hijau sebelum merge): run CI pertama sudah hijau, jadi bisa diaktifkan Juna kapan saja. Bila aktif, perubahan masuk lewat PR, bukan push langsung ke `main`.
 - Mode development di container mencetak banner `[GIN-debug]`; wajar untuk lokal, hilang di production.
