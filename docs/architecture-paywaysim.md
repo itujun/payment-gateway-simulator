@@ -138,9 +138,10 @@ frontend/
 │   │   ├── auth.ts               # token storage, refresh-token flow
 │   │   └── api-client.ts          # wrapper fetch/axios + interceptor 401
 │   ├── routes.tsx                  # routing + guard berbasis role
+│   ├── index.css                   # Tailwind v4 + tema shadcn (config di CSS, tanpa tailwind.config.ts)
 │   └── main.tsx
-├── tailwind.config.ts
-└── vite.config.ts
+├── components.json                 # config shadcn/ui
+└── vite.config.ts                  # plugin Tailwind, alias @/, proxy /api ke Go API saat dev
 ```
 
 RBAC di sisi frontend (route guard per role) memakai pola yang sama seperti project RBAC sebelumnya — tinggal diterapkan ulang, bukan didesain dari nol.
