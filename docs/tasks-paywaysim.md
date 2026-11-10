@@ -21,7 +21,7 @@
 | T0.7 | Docker multi-stage Dockerfile + `docker-compose.yml` (app + postgres + redis) untuk dev lokal | M |
 | T0.8 | Setup GitHub Actions CI (lint → test → build) | M |
 | T0.9 | Setup Vite + React + TypeScript + Tailwind v4 + shadcn/ui | S |
-| T0.10 | Setup ESLint + Prettier di frontend | S |
+| T0.10 | Setup linter (oxlint) + Prettier di frontend, plus job CI frontend | S |
 | T0.11 | README awal (cara menjalankan lokal) | S |
 
 ## Fase 1 — Auth + Wallet Inti
