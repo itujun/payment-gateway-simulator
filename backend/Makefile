@@ -24,6 +24,6 @@ migrate-down:
 migrate-version:
 	@$(MIGRATE) version
 
-# Contoh make migrate-create name=create_refresh_tokens
+# Contoh: make migrate-create name=create_refresh_tokens
 migrate-create:
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
