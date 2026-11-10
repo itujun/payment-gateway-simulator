@@ -82,6 +82,27 @@ jobs:
           migrate down -all
           migrate up
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # Versi Node dibaca dari .nvmrc, sama dengan nvm di laptop.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # npm ci memasang persis sesuai package-lock.json, dan gagal bila lock tidak cocok dengan package.json.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      # Typecheck (tsc -b) + build produksi.
+      - run: npm run build
+
   build:
     needs: [lint, test, migrations]
     runs-on: ubuntu-latest

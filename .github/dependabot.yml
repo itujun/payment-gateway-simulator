@@ -17,6 +17,14 @@ updates:
       go-modules:
         patterns: ["*"]
 
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+
   # Base image di backend/Dockerfile (golang, distroless).
   - package-ecosystem: docker
     directory: /backend
