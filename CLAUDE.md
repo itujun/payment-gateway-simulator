@@ -11,6 +11,7 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Satu task per putaran, satu commit lokal per task (folder ini tidak di-push). Repo Juna yang di-push ke GitHub.
 - Satu sesi Claude Code per task. Awal sesi: baca `docs/progress.md`, jalankan pengecekan di bagian Sinkronisasi, lalu lanjutkan task **Berikutnya**. Akhir task: perbarui Status dan Riwayat Sesi di `docs/progress.md`, lalu commit.
 - Dokumen tidak diketik ulang: setelah commit, Juna menyalin `docs/` dan `CLAUDE.md` ke repo-nya dengan `cp`.
+- `README.md` (Inggris) dan `README.id.md` (Indonesia) selalu diperbarui bersamaan, dengan isi yang sama. Keduanya diketik ulang oleh Juna.
 
 ## Referensi Dokumen (Baca Hanya Saat Dibutuhkan)
 

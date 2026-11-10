@@ -1,0 +1,122 @@
+# PayWaySim
+
+[![CI](https://github.com/itujun/payment-gateway-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/itujun/payment-gateway-simulator/actions/workflows/ci.yml)
+
+English | [Bahasa Indonesia](README.id.md)
+
+A payment gateway and e-wallet simulator. Users hold wallets and send money to each other, while merchants accept payments through an API and receive signed webhooks. Top-ups run through the Midtrans Sandbox.
+
+> **Status:** early development. Phase 0 (project scaffolding, CI, initial database schema) is done. Features arrive in Phase 1 onward, see [docs/tasks-paywaysim.md](docs/tasks-paywaysim.md).
+
+## Tech Stack
+
+| Part | Technology |
+|---|---|
+| Backend | Go 1.27, Gin, pgx, go-redis, zap |
+| Database | PostgreSQL 18, golang-migrate |
+| Cache and idempotency | Redis 8 |
+| Frontend | React 19, TypeScript 7, Vite 8, Tailwind CSS v4, shadcn/ui |
+| Tooling | Docker Compose, GitHub Actions, golangci-lint, oxlint, Prettier |
+
+## Repository Layout
+
+```
+backend/    Go API (Clean Architecture: handler -> usecase -> domain <- repository)
+frontend/   React app
+docs/       PRD, architecture, database design, task list (in Indonesian)
+```
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2
+
+Only for development outside Docker:
+
+- Go 1.27.3 (the `go` directive in `backend/go.mod` downloads it automatically when your Go is older)
+- Node.js 24, see `frontend/.nvmrc` (with nvm: `nvm use` inside `frontend/`)
+- [`migrate`](https://github.com/golang-migrate/migrate) CLI v4.19.1, to run migrations from the host
+- [`golangci-lint`](https://golangci-lint.run/) v2.15.0, to run the backend linter
+
+## Quick Start (Docker)
+
+Run every backend service in containers:
+
+```bash
+git clone https://github.com/itujun/payment-gateway-simulator.git
+cd payment-gateway-simulator
+docker compose up -d --build
+```
+
+Compose starts PostgreSQL and Redis, runs the migrations once, then starts the API on `http://localhost:8080`. Check it:
+
+```bash
+curl http://localhost:8080/api/v1/health   # {"status":"OK"}, the process is running
+curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL and Redis are reachable
+```
+
+To see the frontend, start the dev server (it proxies `/api` to port 8080):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` and press **Cek API**.
+
+Stop everything with `docker compose down`. Add `-v` to also delete the database volume.
+
+## Development Without Docker for the API
+
+Run only PostgreSQL and Redis in Docker, and the API with `go run`, so code changes apply on restart without rebuilding an image.
+
+```bash
+cp .env.example .env                 # once, from the repo root
+docker compose up -d postgres redis
+
+cd backend
+make migrate-up                      # needs the migrate CLI
+set -a; source ../.env; set +a       # load .env into the shell
+go run ./cmd/api/main.go
+```
+
+Use either this setup or the `api` container, not both: they listen on the same port. Run `docker compose stop api` first if it is running.
+
+## Common Commands
+
+Backend (from `backend/`):
+
+| Command | Purpose |
+|---|---|
+| `make test` | Unit tests with the race detector, same as CI |
+| `make lint` | golangci-lint, same as CI |
+| `make migrate-up` | Apply all pending migrations (`n=2` for only two) |
+| `make migrate-down` | Roll back one migration (`n=2` for two) |
+| `make migrate-version` | Show the current schema version |
+| `make migrate-create name=create_xxx` | Create a new migration pair |
+
+Frontend (from `frontend/`):
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Dev server on `localhost:5173` |
+| `npm run build` | Type check and production build into `dist/` |
+| `npm run lint` | oxlint, warnings fail the run |
+| `npm run format` | Format with Prettier |
+
+## Configuration
+
+The API reads its configuration from environment variables and refuses to start when one is missing or a dependency is unreachable. Local values live in [.env.example](.env.example):
+
+| Variable | Description |
+|---|---|
+| `APP_ENV` | `development` (readable logs, debug level) or `production` (JSON logs) |
+| `PORT` | HTTP port of the API |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `REDIS_URL` | Redis connection string |
+
+## Troubleshooting
+
+- **`bind: address already in use` on port 8080:** the `api` container and `go run` are both running. Stop one of them.
+- **The API still uses old values after editing `.env`:** the shell keeps the variables it loaded earlier. Run `set -a; source ../.env; set +a` again.
+- **`/ready` returns 503:** PostgreSQL or Redis is down. The response hides which one; the API log names it (`docker compose logs api` when running in Docker). Start them with `docker compose up -d postgres redis`.

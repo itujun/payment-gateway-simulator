@@ -1,0 +1,122 @@
+# PayWaySim
+
+[![CI](https://github.com/itujun/payment-gateway-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/itujun/payment-gateway-simulator/actions/workflows/ci.yml)
+
+[English](README.md) | Bahasa Indonesia
+
+Simulator payment gateway dan e-wallet. User punya wallet dan bisa saling mengirim uang, sedangkan merchant menerima pembayaran lewat API dan mendapat webhook yang ditandatangani. Top-up berjalan lewat Midtrans Sandbox.
+
+> **Status:** tahap awal pengembangan. Fase 0 (kerangka proyek, CI, skema database awal) sudah selesai. Fitur mulai masuk di Fase 1, lihat [docs/tasks-paywaysim.md](docs/tasks-paywaysim.md).
+
+## Tech Stack
+
+| Bagian | Teknologi |
+|---|---|
+| Backend | Go 1.27, Gin, pgx, go-redis, zap |
+| Database | PostgreSQL 18, golang-migrate |
+| Cache dan idempotency | Redis 8 |
+| Frontend | React 19, TypeScript 7, Vite 8, Tailwind CSS v4, shadcn/ui |
+| Tooling | Docker Compose, GitHub Actions, golangci-lint, oxlint, Prettier |
+
+## Struktur Repo
+
+```
+backend/    Go API (Clean Architecture: handler -> usecase -> domain <- repository)
+frontend/   Aplikasi React
+docs/       PRD, arsitektur, desain database, daftar task
+```
+
+## Prasyarat
+
+- [Docker](https://docs.docker.com/get-docker/) dengan Docker Compose v2
+
+Hanya untuk development di luar Docker:
+
+- Go 1.27.3 (directive `go` di `backend/go.mod` mengunduhnya otomatis bila Go kamu lebih lama)
+- Node.js 24, lihat `frontend/.nvmrc` (dengan nvm: `nvm use` di dalam `frontend/`)
+- CLI [`migrate`](https://github.com/golang-migrate/migrate) v4.19.1, untuk menjalankan migration dari host
+- [`golangci-lint`](https://golangci-lint.run/) v2.15.0, untuk menjalankan linter backend
+
+## Mulai Cepat (Docker)
+
+Jalankan semua service backend di container:
+
+```bash
+git clone https://github.com/itujun/payment-gateway-simulator.git
+cd payment-gateway-simulator
+docker compose up -d --build
+```
+
+Compose menyalakan PostgreSQL dan Redis, menjalankan migration sekali, lalu menyalakan API di `http://localhost:8080`. Cek:
+
+```bash
+curl http://localhost:8080/api/v1/health   # {"status":"OK"}, proses berjalan
+curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL dan Redis terjangkau
+```
+
+Untuk melihat frontend, nyalakan dev server (`/api` diteruskan ke port 8080):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Buka `http://localhost:5173` lalu tekan **Cek API**.
+
+Matikan semuanya dengan `docker compose down`. Tambahkan `-v` untuk ikut menghapus volume database.
+
+## Development Tanpa Docker untuk API
+
+Hanya PostgreSQL dan Redis yang jalan di Docker, sedangkan API lewat `go run`, jadi perubahan kode langsung terpakai saat restart tanpa build ulang image.
+
+```bash
+cp .env.example .env                 # sekali, dari root repo
+docker compose up -d postgres redis
+
+cd backend
+make migrate-up                      # butuh CLI migrate
+set -a; source ../.env; set +a       # muat .env ke shell
+go run ./cmd/api/main.go
+```
+
+Pakai salah satu: cara ini atau container `api`, jangan keduanya, karena port-nya sama. Jalankan `docker compose stop api` dulu bila container itu menyala.
+
+## Perintah Umum
+
+Backend (dari `backend/`):
+
+| Perintah | Fungsi |
+|---|---|
+| `make test` | Unit test dengan race detector, sama dengan CI |
+| `make lint` | golangci-lint, sama dengan CI |
+| `make migrate-up` | Pasang semua migration yang belum jalan (`n=2` untuk dua saja) |
+| `make migrate-down` | Mundur satu migration (`n=2` untuk dua) |
+| `make migrate-version` | Tampilkan versi skema saat ini |
+| `make migrate-create name=create_xxx` | Buat pasangan file migration baru |
+
+Frontend (dari `frontend/`):
+
+| Perintah | Fungsi |
+|---|---|
+| `npm run dev` | Dev server di `localhost:5173` |
+| `npm run build` | Typecheck dan build production ke `dist/` |
+| `npm run lint` | oxlint, warning ikut menggagalkan |
+| `npm run format` | Format dengan Prettier |
+
+## Konfigurasi
+
+API membaca konfigurasi dari environment variable dan menolak start bila ada yang kosong atau dependency tidak terjangkau. Nilai untuk lokal ada di [.env.example](.env.example):
+
+| Variable | Keterangan |
+|---|---|
+| `APP_ENV` | `development` (log mudah dibaca, level debug) atau `production` (log JSON) |
+| `PORT` | Port HTTP API |
+| `DATABASE_URL` | Connection string PostgreSQL |
+| `REDIS_URL` | Connection string Redis |
+
+## Troubleshooting
+
+- **`bind: address already in use` di port 8080:** container `api` dan `go run` menyala bersamaan. Matikan salah satunya.
+- **API masih memakai nilai lama setelah `.env` diubah:** shell menyimpan variable yang dimuat sebelumnya. Jalankan lagi `set -a; source ../.env; set +a`.
+- **`/ready` mengembalikan 503:** PostgreSQL atau Redis mati. Response sengaja tidak menyebut yang mana; namanya ada di log API (`docker compose logs api` bila jalan di Docker). Nyalakan dengan `docker compose up -d postgres redis`.
