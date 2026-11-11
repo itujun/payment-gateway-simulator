@@ -110,7 +110,7 @@ erDiagram
 | Kolom | Tipe | Keterangan |
 |---|---|---|
 | id | UUID PK | `uuidv7()` |
-| email | TEXT UNIQUE NOT NULL | |
+| email | TEXT UNIQUE NOT NULL | CHECK (email = lower(email)); aplikasi menormalisasi (trim + huruf kecil) sebelum simpan dan cari |
 | password_hash | TEXT NOT NULL | Argon2id |
 | role | TEXT NOT NULL | CHECK IN ('user','merchant','admin') |
 | is_active | BOOLEAN NOT NULL DEFAULT true | untuk nonaktifkan akun (US5.5) |
@@ -135,7 +135,7 @@ erDiagram
 | api_key_hash | TEXT UNIQUE NOT NULL | SHA-256 dari API key acak berentropi tinggi. Argon2id tidak cocok di sini karena hash dipakai untuk lookup |
 | api_key_prefix | TEXT NOT NULL | Potongan awal key untuk ditampilkan di dashboard |
 | webhook_secret_encrypted | TEXT NOT NULL | Secret HMAC per merchant, terenkripsi AES-256-GCM. Tidak bisa di-hash karena nilai aslinya dibutuhkan untuk signing |
-| callback_url | TEXT NOT NULL | Default webhook target |
+| callback_url | TEXT, nullable | Default webhook target; NULL sampai diatur dari dashboard (US5.3). CHECK (callback_url <> '') |
 | balance | NUMERIC(19,2) NOT NULL DEFAULT 0 | CHECK (balance >= 0) |
 
 **`topups`** (top-up via Midtrans; top-up simulasi tidak memakai tabel ini)
@@ -222,7 +222,7 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 ```sql
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    email TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE CONSTRAINT chk_users_email_lowercase CHECK (email = lower(email)),
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('user', 'merchant', 'admin')),
     is_active BOOLEAN NOT NULL DEFAULT true,
@@ -245,7 +245,7 @@ CREATE TABLE merchants (
     api_key_hash TEXT NOT NULL UNIQUE,
     api_key_prefix TEXT NOT NULL,
     webhook_secret_encrypted TEXT NOT NULL,
-    callback_url TEXT NOT NULL,
+    callback_url TEXT CONSTRAINT chk_merchants_callback_url_not_empty CHECK (callback_url <> ''),
     balance NUMERIC(19,2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

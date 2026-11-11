@@ -1,0 +1,46 @@
+package domain
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Role menentukan hak akses akun. Nilainya sama dengan CHECK di kolom users.role.
+type Role string
+
+const (
+	RoleUser     Role = "user"
+	RoleMerchant Role = "merchant"
+	RoleAdmin    Role = "admin"
+)
+
+// Valid melaporkan apakah r salah satu role yang dikenal.
+func (r Role) Valid() bool {
+	switch r {
+	case RoleUser, RoleMerchant, RoleAdmin:
+		return true
+	}
+	return false
+}
+
+// User adalah akun login dashboard (email + password).
+// Struct ini tidak punya tag JSON: handler memakai DTO sendiri,
+// jadi PasswordHash tidak mungkin ikut terkirim ke client.
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	PasswordHash string
+	Role         Role
+	IsActive     bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// NormalizeEmail membuang spasi di tepi dan mengubah email ke huruf kecil,
+// supaya "A@x.id" dan "a@x.id" dianggap akun yang sama.
+// Panggil sebelum menyimpan maupun mencari email.
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
