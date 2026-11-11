@@ -114,9 +114,11 @@ The API reads its configuration from environment variables and refuses to start 
 | `PORT` | HTTP port of the API |
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection string |
+| `WEBHOOK_SECRET_ENCRYPTION_KEY` | AES-256 key (base64 of 32 bytes) that encrypts merchant webhook secrets. Generate a new one for production with `openssl rand -base64 32` |
 
 ## Troubleshooting
 
 - **`bind: address already in use` on port 8080:** the `api` container and `go run` are both running. Stop one of them.
 - **The API still uses old values after editing `.env`:** the shell keeps the variables it loaded earlier. Run `set -a; source ../.env; set +a` again.
+- **`WEBHOOK_SECRET_ENCRYPTION_KEY is required` at startup:** your `.env` was copied before this variable existed. Copy the line from `.env.example`, then load `.env` again.
 - **`/ready` returns 503:** PostgreSQL or Redis is down. The response hides which one; the API log names it (`docker compose logs api` when running in Docker). Start them with `docker compose up -d postgres redis`.

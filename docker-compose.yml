@@ -54,6 +54,8 @@ services:
       PORT: "8080"
       DATABASE_URL: *database-url
       REDIS_URL: redis://redis:6379/0
+      # Kunci dev, sama dengan .env.example: go run dan container ini memakai database yang sama.
+      WEBHOOK_SECRET_ENCRYPTION_KEY: A5IVKsip5r3NRR5YONY2HoZKV+sCWPfr6n7c56WybRc=
     # Bentrok dengan go run di host karena port sama; jalankan salah satu saja.
     ports:
       - "127.0.0.1:8080:8080"

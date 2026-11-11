@@ -1,10 +1,16 @@
 package config
 
-import "testing"
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
 
 const (
 	testDatabaseURL = "postgres://user:pass@localhost:5432/db"
 	testRedisURL    = "redis://localhost:6379/0"
+	// base64 dari "0123456789abcdef0123456789abcdef" (32 byte).
+	testWebhookSecretKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 )
 
 func TestLoad(t *testing.T) {
@@ -33,6 +39,7 @@ func TestLoad(t *testing.T) {
 			t.Setenv("PORT", tt.port)
 			t.Setenv("DATABASE_URL", tt.databaseURL)
 			t.Setenv("REDIS_URL", tt.redisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
 
 			cfg, err := Load()
 
@@ -50,6 +57,50 @@ func TestLoad(t *testing.T) {
 			}
 			if cfg.DatabaseURL != tt.databaseURL || cfg.RedisURL != tt.redisURL {
 				t.Errorf("got database=%q redis=%q, want database=%q redis=%q", cfg.DatabaseURL, cfg.RedisURL, tt.databaseURL, tt.redisURL)
+			}
+		})
+	}
+}
+
+func TestLoadWebhookSecretKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		key     string
+		want    []byte
+		wantErr bool
+	}{
+		{name: "valid", key: testWebhookSecretKey, want: []byte("0123456789abcdef0123456789abcdef")},
+		{name: "missing", key: "", wantErr: true},
+		{name: "not base64", key: "not-base64-at-all!", wantErr: true},
+		// base64 dari "short-key" (9 byte).
+		{name: "too short", key: "c2hvcnQta2V5", wantErr: true},
+		// base64 dari 33 byte: kelebihan satu byte pun ditolak.
+		{name: "too long", key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYw", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", tt.key)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				// Kunci yang salah format pun tetap rahasia, jadi tidak boleh tercetak di log startup.
+				if tt.key != "" && strings.Contains(err.Error(), tt.key) {
+					t.Errorf("error message leaks the key value: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !bytes.Equal(cfg.WebhookSecretKey, tt.want) {
+				t.Errorf("WebhookSecretKey = %q, want %q", cfg.WebhookSecretKey, tt.want)
 			}
 		})
 	}

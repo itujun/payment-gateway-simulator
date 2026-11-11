@@ -20,3 +20,13 @@ type Merchant struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
+
+// MerchantCredentials adalah kredensial baru milik merchant.
+// APIKey hanya ditampilkan sekali ke merchant dan tidak pernah disimpan;
+// database hanya menyimpan hash, prefix, dan webhook secret yang terenkripsi.
+type MerchantCredentials struct {
+	APIKey                 string
+	APIKeyHash             string
+	APIKeyPrefix           string
+	WebhookSecretEncrypted string
+}
