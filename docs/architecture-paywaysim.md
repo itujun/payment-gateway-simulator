@@ -52,10 +52,12 @@ backend/
 ├── internal/
 │   ├── config/                # load & validasi env var (fail fast kalau ada yang kosong)
 │   ├── logger/                # setup zap + logger per request lewat context
+│   ├── password/              # hash & verifikasi password Argon2id (format PHC)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
 │   ├── usecase/                # business logic: auth/, wallet/, payment/, refund/, webhook/
 │   ├── repository/
 │   │   ├── postgres/           # implementasi interface domain (pakai sqlc-generated code)
+│   │   │   └── sqlcgen/        # kode hasil sqlc generate (jangan diedit manual)
 │   │   └── redis/              # idempotency store, cache
 │   ├── handler/http/            # Gin handler + request/response DTO
 │   ├── middleware/               # auth, RBAC, idempotency, rate limit, request-id/logging
