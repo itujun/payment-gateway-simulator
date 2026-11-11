@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/mail"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,42 +18,95 @@ const (
 	maxPasswordLength = 128
 	// Panjang maksimum alamat email yang bisa dipakai mengirim email (RFC 5321).
 	maxEmailLength = 254
+	// "PT" saja sudah nama bisnis yang sah; 100 karakter cukup untuk nama resmi yang panjang.
+	minBusinessNameLength = 2
+	maxBusinessNameLength = 100
 )
 
 // Error validasi input. Handler memetakannya ke 400.
 var (
-	ErrInvalidEmail    = errors.New("auth: invalid email")
-	ErrInvalidPassword = errors.New("auth: invalid password")
+	ErrInvalidEmail        = errors.New("auth: invalid email")
+	ErrInvalidPassword     = errors.New("auth: invalid password")
+	ErrInvalidBusinessName = errors.New("auth: invalid business name")
 )
+
+// CredentialIssuer membuat kredensial merchant baru. Di production diisi *credential.Issuer.
+type CredentialIssuer interface {
+	NewMerchantCredentials() domain.MerchantCredentials
+}
+
+// MerchantRegistration adalah hasil registrasi merchant.
+// APIKey adalah nilai asli yang hanya ada di sini; database hanya menyimpan hash-nya.
+type MerchantRegistration struct {
+	User     domain.User
+	Merchant domain.Merchant
+	APIKey   string
+}
 
 // Service menjalankan alur registrasi dan autentikasi.
 type Service struct {
 	users domain.UserRepository
 	// hashPassword berupa fungsi supaya test tidak perlu menjalankan Argon2id yang lambat.
 	hashPassword func(password string) string
+	credentials  CredentialIssuer
 }
 
-// NewService membuat Service. Di production, hashPassword diisi password.Hash.
-func NewService(users domain.UserRepository, hashPassword func(password string) string) *Service {
-	return &Service{users: users, hashPassword: hashPassword}
+// NewService membuat Service. Di production, hashPassword diisi password.Hash
+// dan credentials diisi *credential.Issuer.
+func NewService(users domain.UserRepository, hashPassword func(password string) string, credentials CredentialIssuer) *Service {
+	return &Service{users: users, hashPassword: hashPassword, credentials: credentials}
 }
 
 // Register mendaftarkan akun ber-role user beserta wallet-nya.
 // Role tidak pernah datang dari client, jadi endpoint ini tidak bisa membuat admin.
 func (s *Service) Register(ctx context.Context, email, password string) (domain.User, error) {
-	// Normalisasi lebih dulu, supaya " Juna@X.id " divalidasi dan disimpan sebagai "juna@x.id".
-	email = domain.NormalizeEmail(email)
-	if !validEmail(email) {
-		return domain.User{}, ErrInvalidEmail
-	}
-	// Validasi sebelum hashing: input yang pasti ditolak tidak perlu membayar biaya Argon2id.
-	if !validPassword(password) {
-		return domain.User{}, ErrInvalidPassword
+	email, err := validateAccount(email, password)
+	if err != nil {
+		return domain.User{}, err
 	}
 
 	// Sengaja tanpa SELECT "email sudah ada?" lebih dulu: dua request bersamaan bisa
 	// sama-sama lolos cek itu. Constraint UNIQUE di database yang menjadi penentu.
 	return s.users.CreateUserWithWallet(ctx, email, s.hashPassword(password))
+}
+
+// RegisterMerchant mendaftarkan akun ber-role merchant beserta API key dan webhook secret-nya.
+func (s *Service) RegisterMerchant(ctx context.Context, email, password, businessName string) (MerchantRegistration, error) {
+	email, err := validateAccount(email, password)
+	if err != nil {
+		return MerchantRegistration{}, err
+	}
+	businessName = strings.TrimSpace(businessName)
+	if !validBusinessName(businessName) {
+		return MerchantRegistration{}, ErrInvalidBusinessName
+	}
+
+	creds := s.credentials.NewMerchantCredentials()
+	// APIKey sengaja tidak ikut ke repository: yang disimpan hanya hash dan prefix-nya.
+	user, merchant, err := s.users.CreateUserWithMerchant(ctx, email, s.hashPassword(password), domain.Merchant{
+		BusinessName:           businessName,
+		APIKeyHash:             creds.APIKeyHash,
+		APIKeyPrefix:           creds.APIKeyPrefix,
+		WebhookSecretEncrypted: creds.WebhookSecretEncrypted,
+	})
+	if err != nil {
+		return MerchantRegistration{}, err
+	}
+	return MerchantRegistration{User: user, Merchant: merchant, APIKey: creds.APIKey}, nil
+}
+
+// validateAccount memeriksa email dan password, lalu mengembalikan email yang sudah dinormalisasi.
+// Dipanggil sebelum hashing: input yang pasti ditolak tidak perlu membayar biaya Argon2id.
+func validateAccount(email, password string) (string, error) {
+	// Normalisasi lebih dulu, supaya " Juna@X.id " divalidasi dan disimpan sebagai "juna@x.id".
+	email = domain.NormalizeEmail(email)
+	if !validEmail(email) {
+		return "", ErrInvalidEmail
+	}
+	if !validPassword(password) {
+		return "", ErrInvalidPassword
+	}
+	return email, nil
 }
 
 func validEmail(email string) bool {
@@ -81,4 +135,19 @@ func validPassword(password string) bool {
 		}
 	}
 	return hasLetter && hasDigit
+}
+
+// validBusinessName mewajibkan 2-100 karakter tanpa karakter kontrol (mis. enter atau tab),
+// karena nama ini tampil di dashboard dan halaman checkout.
+func validBusinessName(name string) bool {
+	length := utf8.RuneCountInString(name)
+	if length < minBusinessNameLength || length > maxBusinessNameLength {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }

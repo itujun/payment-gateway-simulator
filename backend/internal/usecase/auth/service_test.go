@@ -15,6 +15,7 @@ type fakeUserRepository struct {
 	calls        int
 	email        string
 	passwordHash string
+	merchant     domain.Merchant
 	err          error
 }
 
@@ -27,11 +28,39 @@ func (f *fakeUserRepository) CreateUserWithWallet(_ context.Context, email, pass
 	return domain.User{ID: uuid.New(), Email: email, PasswordHash: passwordHash, Role: domain.RoleUser}, nil
 }
 
+func (f *fakeUserRepository) CreateUserWithMerchant(
+	_ context.Context, email, passwordHash string, merchant domain.Merchant,
+) (domain.User, domain.Merchant, error) {
+	f.calls++
+	f.email, f.passwordHash, f.merchant = email, passwordHash, merchant
+	if f.err != nil {
+		return domain.User{}, domain.Merchant{}, f.err
+	}
+	user := domain.User{ID: uuid.New(), Email: email, PasswordHash: passwordHash, Role: domain.RoleMerchant}
+	merchant.ID, merchant.UserID = uuid.New(), user.ID
+	return user, merchant, nil
+}
+
+// fakeIssuer mengembalikan kredensial tetap dan menghitung berapa kali dipanggil.
+type fakeIssuer struct {
+	calls int
+}
+
+func (f *fakeIssuer) NewMerchantCredentials() domain.MerchantCredentials {
+	f.calls++
+	return domain.MerchantCredentials{
+		APIKey:                 "pws_sk_test",
+		APIKeyHash:             "hash-of-pws_sk_test",
+		APIKeyPrefix:           "pws_sk_t",
+		WebhookSecretEncrypted: "v1:encrypted",
+	}
+}
+
 func fakeHash(password string) string { return "hashed:" + password }
 
 func TestRegister_StoresNormalizedEmailAndHashedPassword(t *testing.T) {
 	repo := &fakeUserRepository{}
-	service := NewService(repo, fakeHash)
+	service := NewService(repo, fakeHash, &fakeIssuer{})
 
 	user, err := service.Register(context.Background(), "  Juna@Example.COM ", "rahasia123")
 	if err != nil {
@@ -74,7 +103,7 @@ func TestRegister_RejectsInvalidInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeUserRepository{}
 			hashed := false
-			service := NewService(repo, func(p string) string { hashed = true; return p })
+			service := NewService(repo, func(p string) string { hashed = true; return p }, &fakeIssuer{})
 
 			_, err := service.Register(context.Background(), tt.email, tt.password)
 			if !errors.Is(err, tt.wantErr) {
@@ -104,7 +133,7 @@ func TestRegister_AcceptsBoundaryPasswords(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			service := NewService(&fakeUserRepository{}, fakeHash)
+			service := NewService(&fakeUserRepository{}, fakeHash, &fakeIssuer{})
 			if _, err := service.Register(context.Background(), "juna@example.com", tt.password); err != nil {
 				t.Errorf("Register: %v", err)
 			}
@@ -113,10 +142,115 @@ func TestRegister_AcceptsBoundaryPasswords(t *testing.T) {
 }
 
 func TestRegister_ReturnsRepositoryError(t *testing.T) {
-	service := NewService(&fakeUserRepository{err: domain.ErrEmailAlreadyExists}, fakeHash)
+	service := NewService(&fakeUserRepository{err: domain.ErrEmailAlreadyExists}, fakeHash, &fakeIssuer{})
 
 	_, err := service.Register(context.Background(), "juna@example.com", "rahasia123")
 	if !errors.Is(err, domain.ErrEmailAlreadyExists) {
 		t.Errorf("err = %v, want ErrEmailAlreadyExists", err)
+	}
+}
+
+func TestRegisterMerchant_StoresMerchantWithCredentials(t *testing.T) {
+	repo := &fakeUserRepository{}
+	issuer := &fakeIssuer{}
+	service := NewService(repo, fakeHash, issuer)
+
+	got, err := service.RegisterMerchant(context.Background(), "  Kopi@Example.COM ", "rahasia123", "  Toko Kopi  ")
+	if err != nil {
+		t.Fatalf("RegisterMerchant: %v", err)
+	}
+
+	if repo.email != "kopi@example.com" {
+		t.Errorf("stored email = %q, want normalized %q", repo.email, "kopi@example.com")
+	}
+	if repo.passwordHash != "hashed:rahasia123" {
+		t.Errorf("stored password = %q, want the hashed value", repo.passwordHash)
+	}
+	want := domain.Merchant{
+		BusinessName:           "Toko Kopi",
+		APIKeyHash:             "hash-of-pws_sk_test",
+		APIKeyPrefix:           "pws_sk_t",
+		WebhookSecretEncrypted: "v1:encrypted",
+	}
+	if repo.merchant != want {
+		t.Errorf("stored merchant = %+v, want %+v", repo.merchant, want)
+	}
+	if got.APIKey != "pws_sk_test" {
+		t.Errorf("APIKey = %q, want the plaintext key from the issuer", got.APIKey)
+	}
+	if got.User.Role != domain.RoleMerchant || got.Merchant.UserID != got.User.ID {
+		t.Errorf("got user %+v and merchant %+v, want a linked merchant account", got.User, got.Merchant)
+	}
+	if issuer.calls != 1 {
+		t.Errorf("issuer called %d times, want 1", issuer.calls)
+	}
+}
+
+func TestRegisterMerchant_RejectsInvalidInput(t *testing.T) {
+	tests := []struct {
+		name         string
+		email        string
+		password     string
+		businessName string
+		wantErr      error
+	}{
+		{name: "invalid email", email: "kopi.example.com", password: "rahasia123", businessName: "Toko Kopi", wantErr: ErrInvalidEmail},
+		{name: "weak password", email: "kopi@example.com", password: "rahasiaku", businessName: "Toko Kopi", wantErr: ErrInvalidPassword},
+		{name: "empty business name", email: "kopi@example.com", password: "rahasia123", businessName: "", wantErr: ErrInvalidBusinessName},
+		{name: "only spaces", email: "kopi@example.com", password: "rahasia123", businessName: "    ", wantErr: ErrInvalidBusinessName},
+		{name: "one character after trim", email: "kopi@example.com", password: "rahasia123", businessName: " K ", wantErr: ErrInvalidBusinessName},
+		{name: "too long", email: "kopi@example.com", password: "rahasia123", businessName: strings.Repeat("k", 101), wantErr: ErrInvalidBusinessName},
+		{name: "newline inside", email: "kopi@example.com", password: "rahasia123", businessName: "Toko\nKopi", wantErr: ErrInvalidBusinessName},
+		{name: "tab inside", email: "kopi@example.com", password: "rahasia123", businessName: "Toko\tKopi", wantErr: ErrInvalidBusinessName},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeUserRepository{}
+			issuer := &fakeIssuer{}
+			hashed := false
+			service := NewService(repo, func(p string) string { hashed = true; return p }, issuer)
+
+			_, err := service.RegisterMerchant(context.Background(), tt.email, tt.password, tt.businessName)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("err = %v, want %v", err, tt.wantErr)
+			}
+			if repo.calls != 0 || issuer.calls != 0 || hashed {
+				t.Errorf("work done for invalid input: repository %d, issuer %d, hashed %v", repo.calls, issuer.calls, hashed)
+			}
+		})
+	}
+}
+
+func TestRegisterMerchant_AcceptsBoundaryBusinessNames(t *testing.T) {
+	tests := []struct {
+		name         string
+		businessName string
+	}{
+		{name: "exactly 2 characters", businessName: "PT"},
+		// Panjang dihitung per karakter: 100 karakter ini berukuran 200 byte.
+		{name: "100 multi-byte characters", businessName: strings.Repeat("é", 100)},
+		{name: "spaces and symbols inside", businessName: "Kopi & Roti No. 1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := NewService(&fakeUserRepository{}, fakeHash, &fakeIssuer{})
+			if _, err := service.RegisterMerchant(context.Background(), "kopi@example.com", "rahasia123", tt.businessName); err != nil {
+				t.Errorf("RegisterMerchant: %v", err)
+			}
+		})
+	}
+}
+
+func TestRegisterMerchant_ReturnsRepositoryError(t *testing.T) {
+	service := NewService(&fakeUserRepository{err: domain.ErrEmailAlreadyExists}, fakeHash, &fakeIssuer{})
+
+	got, err := service.RegisterMerchant(context.Background(), "kopi@example.com", "rahasia123", "Toko Kopi")
+	if !errors.Is(err, domain.ErrEmailAlreadyExists) {
+		t.Errorf("err = %v, want ErrEmailAlreadyExists", err)
+	}
+	if got.APIKey != "" {
+		t.Error("API key returned although registration failed")
 	}
 }

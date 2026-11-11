@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
@@ -79,7 +80,11 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		}
 	}()
 
-	authService := auth.NewService(postgres.NewUserRepository(pool), password.Hash)
+	issuer, err := credential.NewIssuer(cfg.WebhookSecretKey)
+	if err != nil {
+		return fmt.Errorf("create credential issuer: %w", err)
+	}
+	authService := auth.NewService(postgres.NewUserRepository(pool), password.Hash, issuer)
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{

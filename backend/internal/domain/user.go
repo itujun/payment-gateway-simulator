@@ -52,4 +52,9 @@ type UserRepository interface {
 	// keduanya tersimpan, atau tidak sama sekali.
 	// Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
 	CreateUserWithWallet(ctx context.Context, email, passwordHash string) (User, error)
+
+	// CreateUserWithMerchant membuat user ber-role merchant beserta profil merchant-nya secara atomik.
+	// Dari merchant hanya BusinessName, APIKeyHash, APIKeyPrefix, dan WebhookSecretEncrypted yang dipakai;
+	// field lain diisi database. Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
+	CreateUserWithMerchant(ctx context.Context, email, passwordHash string, merchant Merchant) (User, Merchant, error)
 }

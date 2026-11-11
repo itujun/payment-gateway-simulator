@@ -53,6 +53,44 @@ func (r *UserRepository) CreateUserWithWallet(ctx context.Context, email, passwo
 	return toDomainUser(created), nil
 }
 
+// CreateUserWithMerchant sama seperti CreateUserWithWallet, tapi pasangan user-nya baris merchants.
+// Merchant tidak punya wallet: saldonya disimpan di kolom merchants.balance.
+func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, passwordHash string, merchant domain.Merchant) (domain.User, domain.Merchant, error) {
+	var (
+		createdUser     sqlcgen.User
+		createdMerchant sqlcgen.CreateMerchantRow
+	)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		queries := sqlcgen.New(tx)
+
+		user, err := queries.CreateUser(ctx, sqlcgen.CreateUserParams{
+			Email:        email,
+			PasswordHash: passwordHash,
+			Role:         string(domain.RoleMerchant),
+		})
+		if err != nil {
+			return err
+		}
+		createdUser = user
+
+		createdMerchant, err = queries.CreateMerchant(ctx, sqlcgen.CreateMerchantParams{
+			UserID:                 user.ID,
+			BusinessName:           merchant.BusinessName,
+			APIKeyHash:             merchant.APIKeyHash,
+			APIKeyPrefix:           merchant.APIKeyPrefix,
+			WebhookSecretEncrypted: merchant.WebhookSecretEncrypted,
+		})
+		return err
+	})
+	if isUniqueViolation(err, constraintUsersEmail) {
+		return domain.User{}, domain.Merchant{}, domain.ErrEmailAlreadyExists
+	}
+	if err != nil {
+		return domain.User{}, domain.Merchant{}, fmt.Errorf("create user with merchant: %w", err)
+	}
+	return toDomainUser(createdUser), toDomainMerchant(createdMerchant), nil
+}
+
 // toDomainUser menyalin baris sqlc ke entitas domain. Waktu diubah ke UTC,
 // karena pgx mengembalikan timestamptz dalam zona lokal mesin.
 func toDomainUser(u sqlcgen.User) domain.User {
@@ -64,5 +102,21 @@ func toDomainUser(u sqlcgen.User) domain.User {
 		IsActive:     u.IsActive,
 		CreatedAt:    u.CreatedAt.UTC(),
 		UpdatedAt:    u.UpdatedAt.UTC(),
+	}
+}
+
+// toDomainMerchant menyalin hasil CreateMerchant ke entitas domain.
+// Balance dibiarkan 0 karena merchant baru belum pernah menerima pembayaran.
+func toDomainMerchant(m sqlcgen.CreateMerchantRow) domain.Merchant {
+	return domain.Merchant{
+		ID:                     m.ID,
+		UserID:                 m.UserID,
+		BusinessName:           m.BusinessName,
+		APIKeyHash:             m.APIKeyHash,
+		APIKeyPrefix:           m.APIKeyPrefix,
+		WebhookSecretEncrypted: m.WebhookSecretEncrypted,
+		CallbackURL:            m.CallbackURL,
+		CreatedAt:              m.CreatedAt.UTC(),
+		UpdatedAt:              m.UpdatedAt.UTC(),
 	}
 }
