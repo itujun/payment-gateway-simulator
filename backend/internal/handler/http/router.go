@@ -12,8 +12,14 @@ import (
 
 const apiPrefix = "/api/v1"
 
+// Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
+type Dependencies struct {
+	ReadinessChecks []ReadinessCheck
+	Auth            AuthService
+}
+
 // NewRouter merangkai engine Gin beserta seluruh route API.
-func NewRouter(log *zap.Logger, readinessChecks []ReadinessCheck) (*gin.Engine, error) {
+func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 
@@ -36,7 +42,11 @@ func NewRouter(log *zap.Logger, readinessChecks []ReadinessCheck) (*gin.Engine, 
 
 	api := router.Group(apiPrefix)
 	api.GET("/health", health)
-	api.GET("/ready", ready(readinessChecks))
+	api.GET("/ready", ready(deps.ReadinessChecks))
+
+	authHandler := &authHandler{auth: deps.Auth}
+	authRoutes := api.Group("/auth")
+	authRoutes.POST("/register", authHandler.register)
 
 	return router, nil
 }
@@ -45,7 +55,7 @@ func handlePanic(c *gin.Context, recovered any) {
 	logger.FromContext(c.Request.Context()).Error("panic recovered",
 		zap.Any("panic", recovered),
 		zap.Stack("stack"))
-	writeError(c, http.StatusInternalServerError, codeInternalError, "Terjadi kesalahan pada server")
+	writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 }
 
 func handleNotFound(c *gin.Context) {

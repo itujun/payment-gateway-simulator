@@ -80,7 +80,7 @@ func TestRouter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			router, err := NewRouter(zap.NewNop(), tt.checks)
+			router, err := NewRouter(zap.NewNop(), Dependencies{ReadinessChecks: tt.checks})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -105,7 +105,7 @@ func TestRouter_LogsPanicWithRequestID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	core, logs := observer.New(zapcore.DebugLevel)
-	router, err := NewRouter(zap.New(core), nil)
+	router, err := NewRouter(zap.New(core), Dependencies{})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}

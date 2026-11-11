@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -43,4 +44,12 @@ type User struct {
 // Panggil sebelum menyimpan maupun mencari email.
 func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// UserRepository menyimpan akun. Implementasinya ada di repository/postgres.
+type UserRepository interface {
+	// CreateUserWithWallet membuat user ber-role user beserta wallet-nya secara atomik:
+	// keduanya tersimpan, atau tidak sama sekali.
+	// Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
+	CreateUserWithWallet(ctx context.Context, email, passwordHash string) (User, error)
 }

@@ -4,8 +4,11 @@ import "github.com/gin-gonic/gin"
 
 // Kode error yang dipakai di seluruh API.
 const (
+	codeInvalidRequest     = "INVALID_REQUEST"
+	codeValidationError    = "VALIDATION_ERROR"
 	codeNotFound           = "NOT_FOUND"
 	codeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+	codeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
 	codeInternalError      = "INTERNAL_ERROR"
 	codeServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
@@ -18,6 +21,8 @@ type errorDetail struct {
 type errorResponse struct {
 	Error errorDetail `json:"error"`
 }
+
+const messageInternalError = "Terjadi kesalahan pada server"
 
 // writeError menghentikan chain handler dan menulis format error tunggal API.
 func writeError(c *gin.Context, status int, code, message string) {

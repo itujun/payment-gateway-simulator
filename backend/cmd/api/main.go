@@ -16,8 +16,10 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"go.uber.org/zap"
 )
 
@@ -77,9 +79,14 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		}
 	}()
 
-	router, err := httphandler.NewRouter(appLogger, []httphandler.ReadinessCheck{
-		{Name: "postgres", Ping: pool.Ping},
-		{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
+	authService := auth.NewService(postgres.NewUserRepository(pool), password.Hash)
+
+	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
+		ReadinessChecks: []httphandler.ReadinessCheck{
+			{Name: "postgres", Ping: pool.Ping},
+			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
+		},
+		Auth: authService,
 	})
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)
