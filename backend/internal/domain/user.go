@@ -57,4 +57,8 @@ type UserRepository interface {
 	// Dari merchant hanya BusinessName, APIKeyHash, APIKeyPrefix, dan WebhookSecretEncrypted yang dipakai;
 	// field lain diisi database. Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
 	CreateUserWithMerchant(ctx context.Context, email, passwordHash string, merchant Merchant) (User, Merchant, error)
+
+	// GetUserByEmail mencari akun berdasarkan email yang sudah dinormalisasi.
+	// Mengembalikan ErrUserNotFound bila email belum terdaftar.
+	GetUserByEmail(ctx context.Context, email string) (User, error)
 }

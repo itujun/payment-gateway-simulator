@@ -43,18 +43,43 @@ type MerchantRegistration struct {
 	APIKey   string
 }
 
-// Service menjalankan alur registrasi dan autentikasi.
-type Service struct {
-	users domain.UserRepository
-	// hashPassword berupa fungsi supaya test tidak perlu menjalankan Argon2id yang lambat.
-	hashPassword func(password string) string
-	credentials  CredentialIssuer
+// PasswordHasher meng-hash dan memverifikasi password. Di production diisi password.Hasher.
+// Berupa interface supaya test tidak perlu menjalankan Argon2id yang lambat.
+type PasswordHasher interface {
+	Hash(password string) string
+	Verify(password, encoded string) (bool, error)
 }
 
-// NewService membuat Service. Di production, hashPassword diisi password.Hash
-// dan credentials diisi *credential.Issuer.
-func NewService(users domain.UserRepository, hashPassword func(password string) string, credentials CredentialIssuer) *Service {
-	return &Service{users: users, hashPassword: hashPassword, credentials: credentials}
+// Service menjalankan alur registrasi dan autentikasi.
+type Service struct {
+	users         domain.UserRepository
+	refreshTokens domain.RefreshTokenRepository
+	passwords     PasswordHasher
+	credentials   CredentialIssuer
+	tokens        TokenIssuer
+	// dummyHash dipakai Login saat email tidak terdaftar (lihat login.go).
+	dummyHash string
+}
+
+// NewService membuat Service. Di production, passwords diisi password.Hasher,
+// credentials diisi *credential.Issuer, dan tokens diisi *token.Manager.
+func NewService(
+	users domain.UserRepository,
+	refreshTokens domain.RefreshTokenRepository,
+	passwords PasswordHasher,
+	credentials CredentialIssuer,
+	tokens TokenIssuer,
+) *Service {
+	return &Service{
+		users:         users,
+		refreshTokens: refreshTokens,
+		passwords:     passwords,
+		credentials:   credentials,
+		tokens:        tokens,
+		// Dibuat sekali saat start dengan parameter Argon2id yang sama dengan hash asli,
+		// jadi verifikasinya memakan waktu yang sama. Password-nya tidak penting: hasilnya diabaikan.
+		dummyHash: passwords.Hash("paywaysim-dummy-password"),
+	}
 }
 
 // Register mendaftarkan akun ber-role user beserta wallet-nya.
@@ -67,7 +92,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (domain.
 
 	// Sengaja tanpa SELECT "email sudah ada?" lebih dulu: dua request bersamaan bisa
 	// sama-sama lolos cek itu. Constraint UNIQUE di database yang menjadi penentu.
-	return s.users.CreateUserWithWallet(ctx, email, s.hashPassword(password))
+	return s.users.CreateUserWithWallet(ctx, email, s.passwords.Hash(password))
 }
 
 // RegisterMerchant mendaftarkan akun ber-role merchant beserta API key dan webhook secret-nya.
@@ -83,7 +108,7 @@ func (s *Service) RegisterMerchant(ctx context.Context, email, password, busines
 
 	creds := s.credentials.NewMerchantCredentials()
 	// APIKey sengaja tidak ikut ke repository: yang disimpan hanya hash dan prefix-nya.
-	user, merchant, err := s.users.CreateUserWithMerchant(ctx, email, s.hashPassword(password), domain.Merchant{
+	user, merchant, err := s.users.CreateUserWithMerchant(ctx, email, s.passwords.Hash(password), domain.Merchant{
 		BusinessName:           businessName,
 		APIKeyHash:             creds.APIKeyHash,
 		APIKeyPrefix:           creds.APIKeyPrefix,

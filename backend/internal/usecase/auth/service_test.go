@@ -5,17 +5,21 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 )
 
 // fakeUserRepository mencatat argumen yang diterima dan mengembalikan err yang disiapkan.
+// existing adalah akun yang dikembalikan GetUserByEmail; nil berarti email belum terdaftar.
 type fakeUserRepository struct {
 	calls        int
 	email        string
 	passwordHash string
 	merchant     domain.Merchant
+	existing     *domain.User
 	err          error
 }
 
@@ -41,6 +45,54 @@ func (f *fakeUserRepository) CreateUserWithMerchant(
 	return user, merchant, nil
 }
 
+func (f *fakeUserRepository) GetUserByEmail(_ context.Context, email string) (domain.User, error) {
+	f.calls++
+	f.email = email
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	if f.existing == nil || f.existing.Email != email {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return *f.existing, nil
+}
+
+// fakeRefreshTokenRepository mencatat refresh token yang disimpan.
+type fakeRefreshTokenRepository struct {
+	calls     int
+	userID    uuid.UUID
+	tokenHash string
+	expiresAt time.Time
+	err       error
+}
+
+func (f *fakeRefreshTokenRepository) CreateRefreshToken(_ context.Context, userID uuid.UUID, tokenHash string, expiresAt time.Time) error {
+	f.calls++
+	f.userID, f.tokenHash, f.expiresAt = userID, tokenHash, expiresAt
+	return f.err
+}
+
+// fakeHasher meniru Argon2id tanpa biaya: hash dari "x" adalah "hashed:x".
+type fakeHasher struct {
+	hashCalls int
+	// verified mencatat hash yang diperiksa Verify, untuk membuktikan verifikasi tetap berjalan.
+	verified  []string
+	verifyErr error
+}
+
+func (f *fakeHasher) Hash(password string) string {
+	f.hashCalls++
+	return "hashed:" + password
+}
+
+func (f *fakeHasher) Verify(password, encoded string) (bool, error) {
+	f.verified = append(f.verified, encoded)
+	if f.verifyErr != nil {
+		return false, f.verifyErr
+	}
+	return encoded == "hashed:"+password, nil
+}
+
 // fakeIssuer mengembalikan kredensial tetap dan menghitung berapa kali dipanggil.
 type fakeIssuer struct {
 	calls int
@@ -56,22 +108,75 @@ func (f *fakeIssuer) NewMerchantCredentials() domain.MerchantCredentials {
 	}
 }
 
-func fakeHash(password string) string { return "hashed:" + password }
+// Waktu kedaluwarsa tetap untuk fakeTokenIssuer, supaya hasilnya mudah dibandingkan.
+var (
+	testAccessExpiry  = time.Date(2026, 11, 15, 10, 15, 0, 0, time.UTC)
+	testRefreshExpiry = time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+)
+
+// fakeTokenIssuer mengembalikan token tetap dan mencatat untuk siapa access token dibuat.
+type fakeTokenIssuer struct {
+	calls     int
+	userID    uuid.UUID
+	role      domain.Role
+	accessErr error
+}
+
+func (f *fakeTokenIssuer) NewAccessToken(userID uuid.UUID, role domain.Role) (token.AccessToken, error) {
+	f.calls++
+	f.userID, f.role = userID, role
+	if f.accessErr != nil {
+		return token.AccessToken{}, f.accessErr
+	}
+	return token.AccessToken{Token: "access-token", ExpiresAt: testAccessExpiry}, nil
+}
+
+func (f *fakeTokenIssuer) NewRefreshToken() token.RefreshToken {
+	f.calls++
+	return token.RefreshToken{Token: "pws_rt_test", Hash: "hash-of-pws_rt_test", ExpiresAt: testRefreshExpiry}
+}
+
+// testDeps mengumpulkan semua fake, supaya tiap test cukup mengubah fake yang ia butuhkan.
+type testDeps struct {
+	users         *fakeUserRepository
+	refreshTokens *fakeRefreshTokenRepository
+	hasher        *fakeHasher
+	issuer        *fakeIssuer
+	tokens        *fakeTokenIssuer
+}
+
+func newTestDeps() *testDeps {
+	return &testDeps{
+		users:         &fakeUserRepository{},
+		refreshTokens: &fakeRefreshTokenRepository{},
+		hasher:        &fakeHasher{},
+		issuer:        &fakeIssuer{},
+		tokens:        &fakeTokenIssuer{},
+	}
+}
+
+// service membuat Service dari fake. hashCalls di-reset karena NewService sudah meng-hash
+// dummy password sekali, jadi test hanya menghitung hash dari method yang diuji.
+func (d *testDeps) service() *Service {
+	s := NewService(d.users, d.refreshTokens, d.hasher, d.issuer, d.tokens)
+	d.hasher.hashCalls = 0
+	return s
+}
 
 func TestRegister_StoresNormalizedEmailAndHashedPassword(t *testing.T) {
-	repo := &fakeUserRepository{}
-	service := NewService(repo, fakeHash, &fakeIssuer{})
+	deps := newTestDeps()
+	service := deps.service()
 
 	user, err := service.Register(context.Background(), "  Juna@Example.COM ", "rahasia123")
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 
-	if repo.email != "juna@example.com" {
-		t.Errorf("stored email = %q, want normalized %q", repo.email, "juna@example.com")
+	if deps.users.email != "juna@example.com" {
+		t.Errorf("stored email = %q, want normalized %q", deps.users.email, "juna@example.com")
 	}
-	if repo.passwordHash != "hashed:rahasia123" {
-		t.Errorf("stored password = %q, want the hashed value", repo.passwordHash)
+	if deps.users.passwordHash != "hashed:rahasia123" {
+		t.Errorf("stored password = %q, want the hashed value", deps.users.passwordHash)
 	}
 	if user.Role != domain.RoleUser {
 		t.Errorf("role = %q, want %q", user.Role, domain.RoleUser)
@@ -101,18 +206,17 @@ func TestRegister_RejectsInvalidInput(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeUserRepository{}
-			hashed := false
-			service := NewService(repo, func(p string) string { hashed = true; return p }, &fakeIssuer{})
+			deps := newTestDeps()
+			service := deps.service()
 
 			_, err := service.Register(context.Background(), tt.email, tt.password)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
-			if repo.calls != 0 {
+			if deps.users.calls != 0 {
 				t.Error("repository was called for invalid input")
 			}
-			if hashed {
+			if deps.hasher.hashCalls != 0 {
 				t.Error("password was hashed for invalid input")
 			}
 		})
@@ -133,7 +237,7 @@ func TestRegister_AcceptsBoundaryPasswords(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			service := NewService(&fakeUserRepository{}, fakeHash, &fakeIssuer{})
+			service := newTestDeps().service()
 			if _, err := service.Register(context.Background(), "juna@example.com", tt.password); err != nil {
 				t.Errorf("Register: %v", err)
 			}
@@ -142,7 +246,9 @@ func TestRegister_AcceptsBoundaryPasswords(t *testing.T) {
 }
 
 func TestRegister_ReturnsRepositoryError(t *testing.T) {
-	service := NewService(&fakeUserRepository{err: domain.ErrEmailAlreadyExists}, fakeHash, &fakeIssuer{})
+	deps := newTestDeps()
+	deps.users.err = domain.ErrEmailAlreadyExists
+	service := deps.service()
 
 	_, err := service.Register(context.Background(), "juna@example.com", "rahasia123")
 	if !errors.Is(err, domain.ErrEmailAlreadyExists) {
@@ -151,20 +257,19 @@ func TestRegister_ReturnsRepositoryError(t *testing.T) {
 }
 
 func TestRegisterMerchant_StoresMerchantWithCredentials(t *testing.T) {
-	repo := &fakeUserRepository{}
-	issuer := &fakeIssuer{}
-	service := NewService(repo, fakeHash, issuer)
+	deps := newTestDeps()
+	service := deps.service()
 
 	got, err := service.RegisterMerchant(context.Background(), "  Kopi@Example.COM ", "rahasia123", "  Toko Kopi  ")
 	if err != nil {
 		t.Fatalf("RegisterMerchant: %v", err)
 	}
 
-	if repo.email != "kopi@example.com" {
-		t.Errorf("stored email = %q, want normalized %q", repo.email, "kopi@example.com")
+	if deps.users.email != "kopi@example.com" {
+		t.Errorf("stored email = %q, want normalized %q", deps.users.email, "kopi@example.com")
 	}
-	if repo.passwordHash != "hashed:rahasia123" {
-		t.Errorf("stored password = %q, want the hashed value", repo.passwordHash)
+	if deps.users.passwordHash != "hashed:rahasia123" {
+		t.Errorf("stored password = %q, want the hashed value", deps.users.passwordHash)
 	}
 	want := domain.Merchant{
 		BusinessName:           "Toko Kopi",
@@ -172,8 +277,8 @@ func TestRegisterMerchant_StoresMerchantWithCredentials(t *testing.T) {
 		APIKeyPrefix:           "pws_sk_t",
 		WebhookSecretEncrypted: "v1:encrypted",
 	}
-	if repo.merchant != want {
-		t.Errorf("stored merchant = %+v, want %+v", repo.merchant, want)
+	if deps.users.merchant != want {
+		t.Errorf("stored merchant = %+v, want %+v", deps.users.merchant, want)
 	}
 	if got.APIKey != "pws_sk_test" {
 		t.Errorf("APIKey = %q, want the plaintext key from the issuer", got.APIKey)
@@ -181,8 +286,8 @@ func TestRegisterMerchant_StoresMerchantWithCredentials(t *testing.T) {
 	if got.User.Role != domain.RoleMerchant || got.Merchant.UserID != got.User.ID {
 		t.Errorf("got user %+v and merchant %+v, want a linked merchant account", got.User, got.Merchant)
 	}
-	if issuer.calls != 1 {
-		t.Errorf("issuer called %d times, want 1", issuer.calls)
+	if deps.issuer.calls != 1 {
+		t.Errorf("issuer called %d times, want 1", deps.issuer.calls)
 	}
 }
 
@@ -206,17 +311,16 @@ func TestRegisterMerchant_RejectsInvalidInput(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeUserRepository{}
-			issuer := &fakeIssuer{}
-			hashed := false
-			service := NewService(repo, func(p string) string { hashed = true; return p }, issuer)
+			deps := newTestDeps()
+			service := deps.service()
 
 			_, err := service.RegisterMerchant(context.Background(), tt.email, tt.password, tt.businessName)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
-			if repo.calls != 0 || issuer.calls != 0 || hashed {
-				t.Errorf("work done for invalid input: repository %d, issuer %d, hashed %v", repo.calls, issuer.calls, hashed)
+			if deps.users.calls != 0 || deps.issuer.calls != 0 || deps.hasher.hashCalls != 0 {
+				t.Errorf("work done for invalid input: repository %d, issuer %d, hash %d",
+					deps.users.calls, deps.issuer.calls, deps.hasher.hashCalls)
 			}
 		})
 	}
@@ -235,7 +339,7 @@ func TestRegisterMerchant_AcceptsBoundaryBusinessNames(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			service := NewService(&fakeUserRepository{}, fakeHash, &fakeIssuer{})
+			service := newTestDeps().service()
 			if _, err := service.RegisterMerchant(context.Background(), "kopi@example.com", "rahasia123", tt.businessName); err != nil {
 				t.Errorf("RegisterMerchant: %v", err)
 			}
@@ -244,7 +348,9 @@ func TestRegisterMerchant_AcceptsBoundaryBusinessNames(t *testing.T) {
 }
 
 func TestRegisterMerchant_ReturnsRepositoryError(t *testing.T) {
-	service := NewService(&fakeUserRepository{err: domain.ErrEmailAlreadyExists}, fakeHash, &fakeIssuer{})
+	deps := newTestDeps()
+	deps.users.err = domain.ErrEmailAlreadyExists
+	service := deps.service()
 
 	got, err := service.RegisterMerchant(context.Background(), "kopi@example.com", "rahasia123", "Toko Kopi")
 	if !errors.Is(err, domain.ErrEmailAlreadyExists) {

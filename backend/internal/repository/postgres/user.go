@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
@@ -89,6 +90,19 @@ func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, pass
 		return domain.User{}, domain.Merchant{}, fmt.Errorf("create user with merchant: %w", err)
 	}
 	return toDomainUser(createdUser), toDomainMerchant(createdMerchant), nil
+}
+
+// GetUserByEmail mencari satu user. pgx.ErrNoRows diterjemahkan ke error domain,
+// supaya usecase tidak perlu tahu soal pgx.
+func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
+	user, err := sqlcgen.New(r.pool).GetUserByEmail(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("get user by email: %w", err)
+	}
+	return toDomainUser(user), nil
 }
 
 // toDomainUser menyalin baris sqlc ke entitas domain. Waktu diubah ke UTC,

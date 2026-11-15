@@ -44,6 +44,16 @@ func Hash(password string) string {
 	return hashWith(password, salt, defaultParams)
 }
 
+// Hasher membungkus Hash dan Verify sebagai method, supaya bisa di-inject ke usecase
+// lewat interface. Struct kosong: tidak ada state, semua parameter ada di dalam hash.
+type Hasher struct{}
+
+// Hash memanggil fungsi Hash.
+func (Hasher) Hash(password string) string { return Hash(password) }
+
+// Verify memanggil fungsi Verify.
+func (Hasher) Verify(password, encoded string) (bool, error) { return Verify(password, encoded) }
+
 func hashWith(password string, salt []byte, p params) string {
 	key := argon2.IDKey([]byte(password), salt, p.iterations, p.memoryKiB, p.parallelism, keyLength)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",

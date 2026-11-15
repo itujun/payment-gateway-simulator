@@ -20,6 +20,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"go.uber.org/zap"
 )
@@ -84,7 +85,18 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	if err != nil {
 		return fmt.Errorf("create credential issuer: %w", err)
 	}
-	authService := auth.NewService(postgres.NewUserRepository(pool), password.Hash, issuer)
+	tokens, err := token.NewManager(cfg.JWTSecret)
+	if err != nil {
+		return fmt.Errorf("create token manager: %w", err)
+	}
+
+	authService := auth.NewService(
+		postgres.NewUserRepository(pool),
+		postgres.NewRefreshTokenRepository(pool),
+		password.Hasher{},
+		issuer,
+		tokens,
+	)
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{
