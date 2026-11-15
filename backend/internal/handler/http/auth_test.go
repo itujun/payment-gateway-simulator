@@ -29,6 +29,7 @@ type fakeAuthService struct {
 	gotEmail        string
 	gotPassword     string
 	gotBusinessName string
+	gotRefreshToken string
 	calls           int
 }
 
@@ -47,6 +48,12 @@ func (f *fakeAuthService) RegisterMerchant(_ context.Context, email, password, b
 func (f *fakeAuthService) Login(_ context.Context, email, password string) (auth.LoginResult, error) {
 	f.calls++
 	f.gotEmail, f.gotPassword = email, password
+	return f.loginResult, f.err
+}
+
+func (f *fakeAuthService) Refresh(_ context.Context, refreshToken string) (auth.LoginResult, error) {
+	f.calls++
+	f.gotRefreshToken = refreshToken
 	return f.loginResult, f.err
 }
 
@@ -573,5 +580,224 @@ func TestLogin_LogsUnexpectedErrorWithoutPassword(t *testing.T) {
 				t.Errorf("log %q field %q contains the password", entry.Message, key)
 			}
 		}
+	}
+}
+
+func TestRefresh(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	result := auth.LoginResult{
+		User: domain.User{
+			ID:        uuid.MustParse("01a1c995-c582-745e-93f8-4493a1388c86"),
+			Email:     "juna@example.com",
+			Role:      domain.RoleUser,
+			IsActive:  true,
+			CreatedAt: time.Date(2026, 11, 11, 7, 30, 0, 0, time.UTC),
+		},
+		AccessToken:  token.AccessToken{Token: "header.payload.signature"},
+		RefreshToken: token.RefreshToken{Token: "pws_rt_new-value", Hash: "stored-hash"},
+	}
+	const invalidBody = `{"error":{"code":"INVALID_REFRESH_TOKEN","message":"Sesi tidak valid atau sudah berakhir, silakan login ulang"}}`
+
+	// wantCookie: "new" = cookie diganti token baru, "cleared" = cookie dihapus, "" = tidak disentuh.
+	tests := []struct {
+		name       string
+		cookie     *http.Cookie
+		serviceErr error
+		wantStatus int
+		wantBody   string
+		wantCalled bool
+		wantCookie string
+	}{
+		{
+			name:       "ok",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			wantStatus: http.StatusOK,
+			wantBody: `{"access_token":"header.payload.signature","token_type":"Bearer","expires_in":900,` +
+				`"user":{"id":"01a1c995-c582-745e-93f8-4493a1388c86","email":"juna@example.com","role":"user","created_at":"2026-11-11T07:30:00Z"}}`,
+			wantCalled: true,
+			wantCookie: "new",
+		},
+		{
+			name:       "no cookie",
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   invalidBody,
+		},
+		{
+			name:       "empty cookie",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: ""},
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   invalidBody,
+		},
+		{
+			name:       "invalid or expired token",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			serviceErr: auth.ErrInvalidRefreshToken,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   invalidBody,
+			wantCalled: true,
+			wantCookie: "cleared",
+		},
+		{
+			// Client tidak perlu tahu bedanya dengan token tidak valid.
+			name:       "reused token",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			serviceErr: auth.ErrRefreshTokenReused,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   invalidBody,
+			wantCalled: true,
+			wantCookie: "cleared",
+		},
+		{
+			name:       "account disabled",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			serviceErr: auth.ErrAccountDisabled,
+			wantStatus: http.StatusForbidden,
+			wantBody:   `{"error":{"code":"ACCOUNT_DISABLED","message":"Akun dinonaktifkan"}}`,
+			wantCalled: true,
+			wantCookie: "cleared",
+		},
+		{
+			name:       "unexpected error keeps the cookie",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			serviceErr: errors.New("connection refused to 10.0.0.5"),
+			wantStatus: http.StatusInternalServerError,
+			wantBody:   `{"error":{"code":"INTERNAL_ERROR","message":"Terjadi kesalahan pada server"}}`,
+			wantCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := &fakeAuthService{loginResult: result, err: tt.serviceErr}
+			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+			if tt.cookie != nil {
+				request.AddCookie(tt.cookie)
+			}
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			}
+			if got := recorder.Body.String(); got != tt.wantBody {
+				t.Errorf("body = %s, want %s", got, tt.wantBody)
+			}
+			if called := service.calls > 0; called != tt.wantCalled {
+				t.Errorf("service called = %v, want %v", called, tt.wantCalled)
+			}
+			if tt.wantCalled && service.gotRefreshToken != "pws_rt_old-value" {
+				t.Errorf("service got refresh token %q, want the cookie value", service.gotRefreshToken)
+			}
+
+			cookies := recorder.Result().Cookies()
+			switch tt.wantCookie {
+			case "new":
+				if len(cookies) != 1 || cookies[0].Value != "pws_rt_new-value" || cookies[0].MaxAge <= 0 {
+					t.Errorf("cookies = %v, want one refresh_token=pws_rt_new-value", cookies)
+				}
+			case "cleared":
+				// Go membaca header Max-Age=0 sebagai MaxAge -1.
+				if len(cookies) != 1 || cookies[0].Value != "" || cookies[0].MaxAge >= 0 {
+					t.Errorf("cookies = %v, want one deleted refresh_token", cookies)
+				}
+			default:
+				if len(cookies) != 0 {
+					t.Errorf("cookies = %v, want none", cookies)
+				}
+			}
+
+			wantCache := ""
+			if tt.wantStatus == http.StatusOK {
+				wantCache = "no-store"
+			}
+			if got := recorder.Header().Get("Cache-Control"); got != wantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, wantCache)
+			}
+		})
+	}
+}
+
+// Browser hanya menghapus cookie bila Name dan Path sama dengan saat disimpan.
+func TestRefresh_ClearedCookieMatchesLoginCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, secure := range []bool{false, true} {
+		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
+			service := &fakeAuthService{err: auth.ErrInvalidRefreshToken}
+			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service, SecureCookies: secure})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+			request.AddCookie(&http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"})
+			router.ServeHTTP(recorder, request)
+
+			cookies := recorder.Result().Cookies()
+			if len(cookies) != 1 {
+				t.Fatalf("got %d cookies, want 1", len(cookies))
+			}
+			got := cookies[0]
+			if got.Name != "refresh_token" || got.Path != "/api/v1/auth" {
+				t.Errorf("cookie = %s (Path %q), want refresh_token (Path %q)", got.Name, got.Path, "/api/v1/auth")
+			}
+			if !got.HttpOnly || got.SameSite != http.SameSiteStrictMode || got.Secure != secure {
+				t.Errorf("HttpOnly=%v SameSite=%v Secure=%v, want true Strict %v", got.HttpOnly, got.SameSite, got.Secure, secure)
+			}
+		})
+	}
+}
+
+// Pemakaian ulang punya log warn sendiri (tanda pencurian), di luar log request.
+// Nilai token tidak boleh ikut ke log.
+func TestRefresh_Logging(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name       string
+		serviceErr error
+		wantLevel  zapcore.Level
+		wantMsg    string
+	}{
+		{name: "reused token", serviceErr: auth.ErrRefreshTokenReused, wantLevel: zapcore.WarnLevel, wantMsg: "refresh token reuse detected"},
+		{name: "unexpected error", serviceErr: errors.New("database is down"), wantLevel: zapcore.ErrorLevel, wantMsg: "refresh failed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+			service := &fakeAuthService{err: tt.serviceErr}
+			router, err := NewRouter(zap.New(core), Dependencies{Auth: service})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+			request.AddCookie(&http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"})
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			entries := logs.FilterMessage(tt.wantMsg).All()
+			if len(entries) != 1 {
+				t.Fatalf("got %d %q logs, want 1", len(entries), tt.wantMsg)
+			}
+			if entries[0].Level != tt.wantLevel {
+				t.Errorf("level = %v, want %v", entries[0].Level, tt.wantLevel)
+			}
+
+			for _, entry := range logs.All() {
+				for key, value := range entry.ContextMap() {
+					if s, ok := value.(string); ok && strings.Contains(s, "pws_rt_old-value") {
+						t.Errorf("log %q field %q contains the refresh token", entry.Message, key)
+					}
+				}
+			}
+		})
 	}
 }

@@ -21,6 +21,7 @@ type AuthService interface {
 	Register(ctx context.Context, email, password string) (domain.User, error)
 	RegisterMerchant(ctx context.Context, email, password, businessName string) (auth.MerchantRegistration, error)
 	Login(ctx context.Context, email, password string) (auth.LoginResult, error)
+	Refresh(ctx context.Context, refreshToken string) (auth.LoginResult, error)
 }
 
 // refreshTokenCookie hanya dikirim browser ke route di bawah /auth (refresh dan logout),
@@ -86,7 +87,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-// loginResponse sengaja tanpa refresh token: nilai itu hanya dikirim lewat cookie HttpOnly,
+// loginResponse dipakai login dan refresh. Sengaja tanpa refresh token: nilai itu hanya dikirim lewat cookie HttpOnly,
 // supaya JavaScript di halaman (termasuk skrip XSS) tidak bisa membacanya.
 type loginResponse struct {
 	AccessToken string       `json:"access_token"`
@@ -166,20 +167,68 @@ func (h *authHandler) login(c *gin.Context) {
 		return
 	}
 
-	h.setRefreshTokenCookie(c, result.RefreshToken)
+	h.writeTokens(c, result)
+}
+
+// refresh menangani POST /api/v1/auth/refresh. Refresh token dibaca dari cookie, bukan body,
+// lalu ditukar dengan access token dan refresh token baru.
+func (h *authHandler) refresh(c *gin.Context) {
+	refreshToken, err := c.Cookie(refreshTokenCookieName)
+	if err != nil || refreshToken == "" {
+		writeError(c, http.StatusUnauthorized, codeInvalidRefreshToken, messageSessionExpired)
+		return
+	}
+
+	result, err := h.auth.Refresh(c.Request.Context(), refreshToken)
+	switch {
+	case errors.Is(err, auth.ErrRefreshTokenReused):
+		// Token yang sudah dicabut dipakai lagi: tanda token dicuri. Usecase sudah mencabut
+		// semua sesi user itu; log warn supaya kejadian ini bisa dipantau. Nilai token tidak dicatat.
+		logger.FromContext(c.Request.Context()).Warn("refresh token reuse detected")
+		h.clearRefreshTokenCookie(c)
+		writeError(c, http.StatusUnauthorized, codeInvalidRefreshToken, messageSessionExpired)
+		return
+	case errors.Is(err, auth.ErrInvalidRefreshToken):
+		h.clearRefreshTokenCookie(c)
+		writeError(c, http.StatusUnauthorized, codeInvalidRefreshToken, messageSessionExpired)
+		return
+	case errors.Is(err, auth.ErrAccountDisabled):
+		h.clearRefreshTokenCookie(c)
+		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
+		return
+	case err != nil:
+		// Cookie dibiarkan: gangguan server sesaat tidak boleh memaksa user login ulang.
+		logger.FromContext(c.Request.Context()).Error("refresh failed", zap.Error(err))
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	h.writeTokens(c, result)
+}
+
+// writeTokens menulis response sukses login dan refresh: refresh token ke cookie,
+// access token ke body.
+func (h *authHandler) writeTokens(c *gin.Context, result auth.LoginResult) {
+	h.setRefreshTokenCookie(c, result.RefreshToken.Token, int(token.RefreshTokenTTL/time.Second))
 	// Response berisi access token, jadi browser dan proxy dilarang menyimpannya di cache.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, newLoginResponse(result))
 }
 
+// clearRefreshTokenCookie menyuruh browser menghapus cookie refresh token (Max-Age negatif).
+func (h *authHandler) clearRefreshTokenCookie(c *gin.Context) {
+	h.setRefreshTokenCookie(c, "", -1)
+}
+
 // setRefreshTokenCookie menyimpan refresh token di cookie yang tidak bisa dibaca JavaScript
-// (HttpOnly) dan tidak ikut terkirim dari situs lain (SameSite=Strict).
-func (h *authHandler) setRefreshTokenCookie(c *gin.Context, rt token.RefreshToken) {
+// (HttpOnly) dan tidak ikut terkirim dari situs lain (SameSite=Strict). Menyimpan dan menghapus
+// cookie lewat fungsi yang sama, karena browser hanya menghapus cookie dengan Name dan Path yang cocok.
+func (h *authHandler) setRefreshTokenCookie(c *gin.Context, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124 alarm palsu: Secure sengaja dari config, mati hanya di development
 		Name:     refreshTokenCookieName,
-		Value:    rt.Token,
+		Value:    value,
 		Path:     refreshTokenCookiePath,
-		MaxAge:   int(token.RefreshTokenTTL / time.Second),
+		MaxAge:   maxAge,
 		Secure:   h.secureCookies,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,

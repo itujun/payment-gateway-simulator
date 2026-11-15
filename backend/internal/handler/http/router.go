@@ -52,6 +52,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	authRoutes.POST("/register", authHandler.register)
 	authRoutes.POST("/register/merchant", authHandler.registerMerchant)
 	authRoutes.POST("/login", authHandler.login)
+	authRoutes.POST("/refresh", authHandler.refresh)
 
 	return router, nil
 }
