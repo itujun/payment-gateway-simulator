@@ -115,10 +115,11 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `DATABASE_URL` | Connection string PostgreSQL |
 | `REDIS_URL` | Connection string Redis |
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | Kunci AES-256 (base64 dari 32 byte) untuk mengenkripsi webhook secret merchant. Buat kunci baru untuk production dengan `openssl rand -base64 32` |
+| `JWT_SECRET` | Kunci HMAC (base64 dari 32 byte) untuk menandatangani access token login. Wajib beda dari `WEBHOOK_SECRET_ENCRYPTION_KEY`; buat kunci baru untuk production dengan cara yang sama |
 
 ## Troubleshooting
 
 - **`bind: address already in use` di port 8080:** container `api` dan `go run` menyala bersamaan. Matikan salah satunya.
 - **API masih memakai nilai lama setelah `.env` diubah:** shell menyimpan variable yang dimuat sebelumnya. Jalankan lagi `set -a; source ../.env; set +a`.
-- **`WEBHOOK_SECRET_ENCRYPTION_KEY is required` saat start:** `.env` disalin sebelum variable ini ada. Salin barisnya dari `.env.example`, lalu muat ulang `.env`.
+- **`WEBHOOK_SECRET_ENCRYPTION_KEY is required` atau `JWT_SECRET is required` saat start:** `.env` disalin sebelum variable ini ada. Salin barisnya dari `.env.example`, lalu muat ulang `.env`.
 - **`/ready` mengembalikan 503:** PostgreSQL atau Redis mati. Response sengaja tidak menyebut yang mana; namanya ada di log API (`docker compose logs api` bila jalan di Docker). Nyalakan dengan `docker compose up -d postgres redis`.

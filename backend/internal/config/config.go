@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -17,8 +18,8 @@ const (
 const (
 	defaultPort = 8080
 	maxPort     = 65535
-	// Panjang kunci AES-256 dalam byte.
-	encryptionKeySize = 32
+	// Panjang kunci rahasia dalam byte: AES-256 untuk webhook secret, HMAC-SHA256 untuk JWT.
+	secretKeySize = 32
 )
 
 // Config adalah seluruh konfigurasi aplikasi yang sudah tervalidasi.
@@ -29,6 +30,8 @@ type Config struct {
 	RedisURL    string
 	// WebhookSecretKey mengenkripsi webhook secret merchant di database.
 	WebhookSecretKey []byte
+	// JWTSecret menandatangani access token login dashboard.
+	JWTSecret []byte
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -38,8 +41,10 @@ func Load() (*Config, error) {
 	port, portErr := parsePort(os.Getenv("PORT"))
 	databaseURL, databaseErr := requireEnv("DATABASE_URL")
 	redisURL, redisErr := requireEnv("REDIS_URL")
-	webhookSecretKey, webhookSecretKeyErr := parseEncryptionKey("WEBHOOK_SECRET_ENCRYPTION_KEY")
-	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr); err != nil {
+	webhookSecretKey, webhookSecretKeyErr := parseSecretKey("WEBHOOK_SECRET_ENCRYPTION_KEY")
+	jwtSecret, jwtSecretErr := parseSecretKey("JWT_SECRET")
+	keyReuseErr := requireDistinctKeys(jwtSecret, webhookSecretKey)
+	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -48,6 +53,7 @@ func Load() (*Config, error) {
 		DatabaseURL:      databaseURL,
 		RedisURL:         redisURL,
 		WebhookSecretKey: webhookSecretKey,
+		JWTSecret:        jwtSecret,
 	}, nil
 }
 
@@ -86,16 +92,26 @@ func parsePort(raw string) (int, error) {
 	return port, nil
 }
 
-// parseEncryptionKey membaca kunci AES-256 dalam base64, dibuat dengan: openssl rand -base64 32.
+// parseSecretKey membaca kunci rahasia 32 byte dalam base64, dibuat dengan: openssl rand -base64 32.
 // Nilai env tidak pernah ikut pesan error, karena isinya rahasia.
-func parseEncryptionKey(name string) ([]byte, error) {
+func parseSecretKey(name string) ([]byte, error) {
 	raw, err := requireEnv(name)
 	if err != nil {
 		return nil, err
 	}
 	key, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil || len(key) != encryptionKeySize {
-		return nil, fmt.Errorf("%s must be base64 of exactly %d bytes (generate with: openssl rand -base64 %d)", name, encryptionKeySize, encryptionKeySize)
+	if err != nil || len(key) != secretKeySize {
+		return nil, fmt.Errorf("%s must be base64 of exactly %d bytes (generate with: openssl rand -base64 %d)", name, secretKeySize, secretKeySize)
 	}
 	return key, nil
+}
+
+// requireDistinctKeys menolak satu kunci yang dipakai untuk dua tugas: bila kunci itu bocor,
+// penyerang langsung bisa memalsukan login sekaligus membuka webhook secret semua merchant.
+func requireDistinctKeys(jwtSecret, webhookSecretKey []byte) error {
+	// Kunci kosong sudah dilaporkan parseSecretKey; bytes.Equal(nil, nil) juga bernilai true.
+	if jwtSecret != nil && bytes.Equal(jwtSecret, webhookSecretKey) {
+		return errors.New("JWT_SECRET and WEBHOOK_SECRET_ENCRYPTION_KEY must be different keys")
+	}
+	return nil
 }

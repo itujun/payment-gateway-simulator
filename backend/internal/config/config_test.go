@@ -11,6 +11,8 @@ const (
 	testRedisURL    = "redis://localhost:6379/0"
 	// base64 dari "0123456789abcdef0123456789abcdef" (32 byte).
 	testWebhookSecretKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	// base64 dari "abcdef0123456789abcdef0123456789" (32 byte).
+	testJWTSecret = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk="
 )
 
 func TestLoad(t *testing.T) {
@@ -40,6 +42,7 @@ func TestLoad(t *testing.T) {
 			t.Setenv("DATABASE_URL", tt.databaseURL)
 			t.Setenv("REDIS_URL", tt.redisURL)
 			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
 
 			cfg, err := Load()
 
@@ -83,6 +86,7 @@ func TestLoadWebhookSecretKey(t *testing.T) {
 			t.Setenv("DATABASE_URL", testDatabaseURL)
 			t.Setenv("REDIS_URL", testRedisURL)
 			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", tt.key)
+			t.Setenv("JWT_SECRET", testJWTSecret)
 
 			cfg, err := Load()
 
@@ -101,6 +105,49 @@ func TestLoadWebhookSecretKey(t *testing.T) {
 			}
 			if !bytes.Equal(cfg.WebhookSecretKey, tt.want) {
 				t.Errorf("WebhookSecretKey = %q, want %q", cfg.WebhookSecretKey, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadJWTSecret(t *testing.T) {
+	tests := []struct {
+		name    string
+		key     string
+		want    []byte
+		wantErr bool
+	}{
+		{name: "valid", key: testJWTSecret, want: []byte("abcdef0123456789abcdef0123456789")},
+		{name: "missing", key: "", wantErr: true},
+		// base64 dari "short-key" (9 byte).
+		{name: "too short", key: "c2hvcnQta2V5", wantErr: true},
+		// Satu kunci untuk dua tugas: bocor sekali, dua sistem jebol.
+		{name: "same as webhook key", key: testWebhookSecretKey, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", tt.key)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				if tt.key != "" && strings.Contains(err.Error(), tt.key) {
+					t.Errorf("error message leaks the key value: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !bytes.Equal(cfg.JWTSecret, tt.want) {
+				t.Errorf("JWTSecret = %q, want %q", cfg.JWTSecret, tt.want)
 			}
 		})
 	}
