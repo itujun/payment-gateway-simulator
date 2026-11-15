@@ -407,17 +407,19 @@ Alur:
 
 ## 7. Urutan Migrasi
 
-Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`:
+Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-6 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
 
 1. `000001_create_users`
 2. `000002_create_wallets`
 3. `000003_create_merchants`
-4. `000004_create_refresh_tokens`
-5. `000005_create_topups`
-6. `000006_create_payment_requests`
-7. `000007_create_transactions`
-8. `000008_create_refunds`
-9. `000009_create_webhook_logs`
+4. `000004_enforce_lowercase_email` (T1.1)
+5. `000005_make_merchant_callback_url_optional` (T1.1)
+6. `000006_create_refresh_tokens` (T1.3a)
+7. `create_topups`
+8. `create_payment_requests`
+9. `create_transactions`
+10. `create_refunds`
+11. `create_webhook_logs`
 
 ## 8. Langkah Selanjutnya
 
