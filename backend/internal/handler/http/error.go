@@ -9,6 +9,8 @@ const (
 	codeNotFound           = "NOT_FOUND"
 	codeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
 	codeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
+	codeInvalidCredentials = "INVALID_CREDENTIALS" //nolint:gosec // G101 alarm palsu: kode error, bukan kredensial
+	codeAccountDisabled    = "ACCOUNT_DISABLED"
 	codeInternalError      = "INTERNAL_ERROR"
 	codeServiceUnavailable = "SERVICE_UNAVAILABLE"
 )

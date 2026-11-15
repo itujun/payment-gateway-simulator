@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"go.uber.org/zap"
 )
@@ -19,7 +20,15 @@ import (
 type AuthService interface {
 	Register(ctx context.Context, email, password string) (domain.User, error)
 	RegisterMerchant(ctx context.Context, email, password, businessName string) (auth.MerchantRegistration, error)
+	Login(ctx context.Context, email, password string) (auth.LoginResult, error)
 }
+
+// refreshTokenCookie hanya dikirim browser ke route di bawah /auth (refresh dan logout),
+// tidak ikut ke request API lain.
+const (
+	refreshTokenCookieName = "refresh_token"
+	refreshTokenCookiePath = apiPrefix + "/auth"
+)
 
 type registerRequest struct {
 	Email    string `json:"email"`
@@ -72,8 +81,32 @@ func newRegisterMerchantResponse(r auth.MerchantRegistration) registerMerchantRe
 	}
 }
 
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// loginResponse sengaja tanpa refresh token: nilai itu hanya dikirim lewat cookie HttpOnly,
+// supaya JavaScript di halaman (termasuk skrip XSS) tidak bisa membacanya.
+type loginResponse struct {
+	AccessToken string       `json:"access_token"`
+	TokenType   string       `json:"token_type"`
+	ExpiresIn   int          `json:"expires_in"`
+	User        userResponse `json:"user"`
+}
+
+func newLoginResponse(r auth.LoginResult) loginResponse {
+	return loginResponse{
+		AccessToken: r.AccessToken.Token,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(token.AccessTokenTTL / time.Second),
+		User:        newUserResponse(r.User),
+	}
+}
+
 type authHandler struct {
-	auth AuthService
+	auth          AuthService
+	secureCookies bool
 }
 
 // register menangani POST /api/v1/auth/register. Validasi isi field ada di usecase,
@@ -109,6 +142,48 @@ func (h *authHandler) registerMerchant(c *gin.Context) {
 	// Response berisi API key asli, jadi browser dan proxy dilarang menyimpannya di cache.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, newRegisterMerchantResponse(registration))
+}
+
+// login menangani POST /api/v1/auth/login.
+func (h *authHandler) login(c *gin.Context) {
+	var req loginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, codeInvalidRequest, "Body request harus berupa JSON yang valid")
+		return
+	}
+
+	result, err := h.auth.Login(c.Request.Context(), req.Email, req.Password)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(c, http.StatusUnauthorized, codeInvalidCredentials, "Email atau password salah")
+		return
+	case errors.Is(err, auth.ErrAccountDisabled):
+		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
+		return
+	case err != nil:
+		logger.FromContext(c.Request.Context()).Error("login failed", zap.Error(err))
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	h.setRefreshTokenCookie(c, result.RefreshToken)
+	// Response berisi access token, jadi browser dan proxy dilarang menyimpannya di cache.
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, newLoginResponse(result))
+}
+
+// setRefreshTokenCookie menyimpan refresh token di cookie yang tidak bisa dibaca JavaScript
+// (HttpOnly) dan tidak ikut terkirim dari situs lain (SameSite=Strict).
+func (h *authHandler) setRefreshTokenCookie(c *gin.Context, rt token.RefreshToken) {
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124 alarm palsu: Secure sengaja dari config, mati hanya di development
+		Name:     refreshTokenCookieName,
+		Value:    rt.Token,
+		Path:     refreshTokenCookiePath,
+		MaxAge:   int(token.RefreshTokenTTL / time.Second),
+		Secure:   h.secureCookies,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 // writeRegisterError memetakan error registrasi ke response. Dipakai kedua endpoint register,

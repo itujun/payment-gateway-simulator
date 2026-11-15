@@ -103,7 +103,8 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 			{Name: "postgres", Ping: pool.Ping},
 			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 		},
-		Auth: authService,
+		Auth:          authService,
+		SecureCookies: cfg.IsProduction(),
 	})
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)

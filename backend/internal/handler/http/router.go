@@ -16,6 +16,9 @@ const apiPrefix = "/api/v1"
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
+	// SecureCookies menambah atribut Secure pada cookie, supaya hanya dikirim lewat HTTPS.
+	// Dimatikan di development karena server lokal memakai HTTP biasa.
+	SecureCookies bool
 }
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
@@ -44,10 +47,11 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	api.GET("/health", health)
 	api.GET("/ready", ready(deps.ReadinessChecks))
 
-	authHandler := &authHandler{auth: deps.Auth}
+	authHandler := &authHandler{auth: deps.Auth, secureCookies: deps.SecureCookies}
 	authRoutes := api.Group("/auth")
 	authRoutes.POST("/register", authHandler.register)
 	authRoutes.POST("/register/merchant", authHandler.registerMerchant)
+	authRoutes.POST("/login", authHandler.login)
 
 	return router, nil
 }
