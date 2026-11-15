@@ -64,12 +64,25 @@ type fakeRefreshTokenRepository struct {
 	tokenHash string
 	expiresAt time.Time
 	err       error
+	// oldHash dan owner dipakai RotateRefreshToken: hash token yang ditukar, dan pemilik yang dikembalikan.
+	oldHash string
+	owner   domain.User
 }
 
 func (f *fakeRefreshTokenRepository) CreateRefreshToken(_ context.Context, userID uuid.UUID, tokenHash string, expiresAt time.Time) error {
 	f.calls++
 	f.userID, f.tokenHash, f.expiresAt = userID, tokenHash, expiresAt
 	return f.err
+}
+
+func (f *fakeRefreshTokenRepository) RotateRefreshToken(_ context.Context, oldHash, newHash string, newExpiresAt time.Time) (domain.User, error) {
+	f.calls++
+	f.oldHash, f.tokenHash, f.expiresAt = oldHash, newHash, newExpiresAt
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	f.userID = f.owner.ID
+	return f.owner, nil
 }
 
 // fakeHasher meniru Argon2id tanpa biaya: hash dari "x" adalah "hashed:x".

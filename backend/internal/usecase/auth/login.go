@@ -24,7 +24,7 @@ type TokenIssuer interface {
 	NewRefreshToken() token.RefreshToken
 }
 
-// LoginResult adalah hasil login. RefreshToken.Token adalah nilai asli yang hanya ada di sini;
+// LoginResult adalah hasil login dan refresh. RefreshToken.Token adalah nilai asli yang hanya ada di sini;
 // database hanya menyimpan hash-nya.
 type LoginResult struct {
 	User         domain.User

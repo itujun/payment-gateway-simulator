@@ -2,11 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -31,4 +34,67 @@ func (r *RefreshTokenRepository) CreateRefreshToken(ctx context.Context, userID 
 		return fmt.Errorf("create refresh token: %w", err)
 	}
 	return nil
+}
+
+// RotateRefreshToken menukar token lama dengan token baru dalam satu transaction.
+// Baris user dikunci lebih dulu, jadi semua rotation milik satu user berjalan bergiliran.
+// Tanpa lock ini, pencabutan semua token (saat pemakaian ulang) bisa melewatkan token baru
+// yang sedang disimpan transaction lain dan belum di-COMMIT.
+func (r *RefreshTokenRepository) RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time) (domain.User, error) {
+	var (
+		owner sqlcgen.User
+		// rejected diisi bila token ditolak tapi perubahannya tetap harus di-COMMIT
+		// (pencabutan token). Mengembalikan error dari BeginFunc berarti ROLLBACK.
+		rejected error
+	)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		queries := sqlcgen.New(tx)
+
+		old, err := queries.GetRefreshTokenByHash(ctx, oldHash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrRefreshTokenNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !old.ExpiresAt.After(time.Now()) {
+			return domain.ErrRefreshTokenNotFound
+		}
+
+		owner, err = queries.LockUserByID(ctx, old.UserID)
+		if err != nil {
+			return err
+		}
+
+		// Kolom revoked tidak dibaca dari baris di atas: baris itu dibaca sebelum lock,
+		// jadi bisa sudah basi. UPDATE ini melihat nilai terbaru.
+		revoked, err := queries.RevokeRefreshToken(ctx, old.ID)
+		if err != nil {
+			return err
+		}
+		if revoked == 0 {
+			rejected = domain.ErrRefreshTokenReused
+			return queries.RevokeUserRefreshTokens(ctx, owner.ID)
+		}
+		if !owner.IsActive {
+			rejected = domain.ErrUserInactive
+			return nil
+		}
+
+		return queries.CreateRefreshToken(ctx, sqlcgen.CreateRefreshTokenParams{
+			UserID:    owner.ID,
+			TokenHash: newHash,
+			ExpiresAt: newExpiresAt,
+		})
+	})
+	if errors.Is(err, domain.ErrRefreshTokenNotFound) {
+		return domain.User{}, err
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("rotate refresh token: %w", err)
+	}
+	if rejected != nil {
+		return domain.User{}, rejected
+	}
+	return toDomainUser(owner), nil
 }

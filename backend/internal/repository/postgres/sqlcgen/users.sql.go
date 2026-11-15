@@ -7,6 +7,8 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const createUser = `-- name: CreateUser :one
@@ -45,6 +47,30 @@ WHERE email = $1
 // Pencarian ini memakai indeks dari constraint UNIQUE email.
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockUserByID = `-- name: LockUserByID :one
+SELECT id, email, password_hash, role, is_active, created_at, updated_at FROM users
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// Mengunci baris user sampai transaksi selesai, supaya perubahan refresh token milik user ini
+// berjalan bergiliran (urutan lock auth: users -> refresh_tokens).
+// FOR NO KEY UPDATE tidak menghalangi INSERT anak ber-FK, yang hanya butuh FOR KEY SHARE.
+func (q *Queries) LockUserByID(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUserByID, id)
 	var i User
 	err := row.Scan(
 		&i.ID,
