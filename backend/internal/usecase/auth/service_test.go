@@ -13,7 +13,7 @@ import (
 )
 
 // fakeUserRepository mencatat argumen yang diterima dan mengembalikan err yang disiapkan.
-// existing adalah akun yang dikembalikan GetUserByEmail; nil berarti email belum terdaftar.
+// existing adalah akun yang dikembalikan GetUserByEmail dan GetUserByID; nil berarti belum terdaftar.
 type fakeUserRepository struct {
 	calls        int
 	email        string
@@ -52,6 +52,17 @@ func (f *fakeUserRepository) GetUserByEmail(_ context.Context, email string) (do
 		return domain.User{}, f.err
 	}
 	if f.existing == nil || f.existing.Email != email {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return *f.existing, nil
+}
+
+func (f *fakeUserRepository) GetUserByID(_ context.Context, id uuid.UUID) (domain.User, error) {
+	f.calls++
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	if f.existing == nil || f.existing.ID != id {
 		return domain.User{}, domain.ErrUserNotFound
 	}
 	return *f.existing, nil

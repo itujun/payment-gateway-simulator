@@ -16,6 +16,8 @@ const apiPrefix = "/api/v1"
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
+	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
+	AccessTokens middleware.AccessTokenParser
 	// SecureCookies menambah atribut Secure pada cookie, supaya hanya dikirim lewat HTTPS.
 	// Dimatikan di development karena server lokal memakai HTTP biasa.
 	SecureCookies bool
@@ -53,6 +55,12 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	authRoutes.POST("/register/merchant", authHandler.registerMerchant)
 	authRoutes.POST("/login", authHandler.login)
 	authRoutes.POST("/refresh", authHandler.refresh)
+
+	// Semua route di grup ini wajib login. Route khusus role tertentu dipasang di sub-grup
+	// dengan middleware.RequireRole, mis. protected.Group("/wallet", middleware.RequireRole(domain.RoleUser)).
+	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go).
+	protected := api.Group("", middleware.Auth(deps.AccessTokens))
+	protected.GET("/me", authHandler.me)
 
 	return router, nil
 }

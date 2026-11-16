@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
 	"github.com/jackc/pgx/v5"
@@ -101,6 +102,18 @@ func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (doma
 	}
 	if err != nil {
 		return domain.User{}, fmt.Errorf("get user by email: %w", err)
+	}
+	return toDomainUser(user), nil
+}
+
+// GetUserByID sama seperti GetUserByEmail, tapi mencari lewat primary key.
+func (r *UserRepository) GetUserByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
+	user, err := sqlcgen.New(r.pool).GetUserByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("get user by id: %w", err)
 	}
 	return toDomainUser(user), nil
 }

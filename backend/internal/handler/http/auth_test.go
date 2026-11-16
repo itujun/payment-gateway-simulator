@@ -30,6 +30,7 @@ type fakeAuthService struct {
 	gotPassword     string
 	gotBusinessName string
 	gotRefreshToken string
+	gotUserID       uuid.UUID
 	calls           int
 }
 
@@ -55,6 +56,12 @@ func (f *fakeAuthService) Refresh(_ context.Context, refreshToken string) (auth.
 	f.calls++
 	f.gotRefreshToken = refreshToken
 	return f.loginResult, f.err
+}
+
+func (f *fakeAuthService) CurrentUser(_ context.Context, userID uuid.UUID) (domain.User, error) {
+	f.calls++
+	f.gotUserID = userID
+	return f.user, f.err
 }
 
 func TestRegister(t *testing.T) {

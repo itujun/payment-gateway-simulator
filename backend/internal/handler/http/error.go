@@ -15,6 +15,7 @@ const (
 	codeInvalidCredentials  = "INVALID_CREDENTIALS" //nolint:gosec // G101 alarm palsu: kode error, bukan kredensial
 	codeAccountDisabled     = "ACCOUNT_DISABLED"
 	codeInvalidRefreshToken = "INVALID_REFRESH_TOKEN"
+	codeUnauthorized        = apierror.CodeUnauthorized
 	codeInternalError       = apierror.CodeInternalError
 	codeServiceUnavailable  = "SERVICE_UNAVAILABLE"
 )

@@ -104,6 +104,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 		},
 		Auth:          authService,
+		AccessTokens:  tokens,
 		SecureCookies: cfg.IsProduction(),
 	})
 	if err != nil {

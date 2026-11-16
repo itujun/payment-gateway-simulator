@@ -22,6 +22,7 @@ type AuthService interface {
 	RegisterMerchant(ctx context.Context, email, password, businessName string) (auth.MerchantRegistration, error)
 	Login(ctx context.Context, email, password string) (auth.LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (auth.LoginResult, error)
+	CurrentUser(ctx context.Context, userID uuid.UUID) (domain.User, error)
 }
 
 // refreshTokenCookie hanya dikirim browser ke route di bawah /auth (refresh dan logout),

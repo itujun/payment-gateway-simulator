@@ -16,3 +16,7 @@ WHERE email = $1;
 SELECT * FROM users
 WHERE id = $1
 FOR NO KEY UPDATE;
+
+-- name: GetUserByID :one
+SELECT * FROM users
+WHERE id = $1;

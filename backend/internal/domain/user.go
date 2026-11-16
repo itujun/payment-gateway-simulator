@@ -61,4 +61,7 @@ type UserRepository interface {
 	// GetUserByEmail mencari akun berdasarkan email yang sudah dinormalisasi.
 	// Mengembalikan ErrUserNotFound bila email belum terdaftar.
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+
+	// GetUserByID mencari akun berdasarkan ID. Mengembalikan ErrUserNotFound bila tidak ada.
+	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 }
