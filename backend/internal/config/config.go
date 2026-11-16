@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Nilai yang valid untuk APP_ENV.
@@ -32,6 +34,9 @@ type Config struct {
 	WebhookSecretKey []byte
 	// JWTSecret menandatangani access token login dashboard.
 	JWTSecret []byte
+	// TrustedProxies adalah IP atau CIDR reverse proxy (mis. Caddy) yang boleh mengisi
+	// header X-Forwarded-For. Kosong berarti tidak ada: IP klien diambil dari koneksi.
+	TrustedProxies []string
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -44,7 +49,8 @@ func Load() (*Config, error) {
 	webhookSecretKey, webhookSecretKeyErr := parseSecretKey("WEBHOOK_SECRET_ENCRYPTION_KEY")
 	jwtSecret, jwtSecretErr := parseSecretKey("JWT_SECRET")
 	keyReuseErr := requireDistinctKeys(jwtSecret, webhookSecretKey)
-	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr); err != nil {
+	trustedProxies, trustedProxiesErr := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr, trustedProxiesErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -54,6 +60,7 @@ func Load() (*Config, error) {
 		RedisURL:         redisURL,
 		WebhookSecretKey: webhookSecretKey,
 		JWTSecret:        jwtSecret,
+		TrustedProxies:   trustedProxies,
 	}, nil
 }
 
@@ -114,4 +121,34 @@ func requireDistinctKeys(jwtSecret, webhookSecretKey []byte) error {
 		return errors.New("JWT_SECRET and WEBHOOK_SECRET_ENCRYPTION_KEY must be different keys")
 	}
 	return nil
+}
+
+// parseTrustedProxies membaca daftar IP atau CIDR yang dipisah koma, mis. "172.18.0.0/16,10.0.0.5".
+// Prefix /0 ditolak: mempercayai semua alamat sama saja membiarkan client memalsukan IP-nya.
+func parseTrustedProxies(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var proxies []string
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		prefix, err := parseAddrOrPrefix(entry)
+		if err != nil || prefix.Bits() == 0 {
+			return nil, fmt.Errorf("TRUSTED_PROXIES must be a comma-separated list of IPs or CIDRs (not /0), got %q", entry)
+		}
+		proxies = append(proxies, entry)
+	}
+	return proxies, nil
+}
+
+// parseAddrOrPrefix menerima IP tunggal (dianggap /32 atau /128) maupun CIDR.
+func parseAddrOrPrefix(entry string) (netip.Prefix, error) {
+	if strings.Contains(entry, "/") {
+		return netip.ParsePrefix(entry)
+	}
+	addr, err := netip.ParseAddr(entry)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }

@@ -116,6 +116,7 @@ The API reads its configuration from environment variables and refuses to start 
 | `REDIS_URL` | Redis connection string |
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | AES-256 key (base64 of 32 bytes) that encrypts merchant webhook secrets. Generate a new one for production with `openssl rand -base64 32` |
 | `JWT_SECRET` | HMAC key (base64 of 32 bytes) that signs login access tokens. Must differ from `WEBHOOK_SECRET_ENCRYPTION_KEY`; generate a new one for production the same way |
+| `TRUSTED_PROXIES` | Optional. Comma-separated IPs or CIDRs of reverse proxies (e.g. Caddy) allowed to pass the real client IP via `X-Forwarded-For`. Empty means none: the client IP comes from the connection, so it cannot be spoofed with a header. `/0` is rejected |
 
 ## Troubleshooting
 

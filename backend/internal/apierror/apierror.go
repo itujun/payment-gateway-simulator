@@ -7,10 +7,14 @@ import "github.com/gin-gonic/gin"
 // Kode error yang ditulis lebih dari satu package. Kode milik satu handler saja
 // tetap tinggal di package handler.
 const (
-	CodeUnauthorized  = "UNAUTHORIZED"
-	CodeForbidden     = "FORBIDDEN"
-	CodeInternalError = "INTERNAL_ERROR"
+	CodeUnauthorized    = "UNAUTHORIZED"
+	CodeForbidden       = "FORBIDDEN"
+	CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
+	CodeInternalError   = "INTERNAL_ERROR"
 )
+
+// MessagePayloadTooLarge dipakai middleware BodyLimit dan handler yang membaca body.
+const MessagePayloadTooLarge = "Body request terlalu besar"
 
 // MessageInternalError sengaja umum: detail error hanya masuk log, tidak ke client.
 const MessageInternalError = "Terjadi kesalahan pada server"

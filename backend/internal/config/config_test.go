@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -148,6 +149,50 @@ func TestLoadJWTSecret(t *testing.T) {
 			}
 			if !bytes.Equal(cfg.JWTSecret, tt.want) {
 				t.Errorf("JWTSecret = %q, want %q", cfg.JWTSecret, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    []string
+		wantErr bool
+	}{
+		{name: "unset trusts no proxy", raw: "", want: nil},
+		{name: "only spaces", raw: "  ", want: nil},
+		{name: "single ip", raw: "10.0.0.5", want: []string{"10.0.0.5"}},
+		{name: "list with spaces", raw: "172.18.0.0/16, 10.0.0.5 ,::1", want: []string{"172.18.0.0/16", "10.0.0.5", "::1"}},
+		{name: "not an ip", raw: "caddy", wantErr: true},
+		{name: "empty entry", raw: "10.0.0.5,,10.0.0.6", wantErr: true},
+		{name: "bad prefix length", raw: "10.0.0.0/33", wantErr: true},
+		{name: "trust all ipv4", raw: "0.0.0.0/0", wantErr: true},
+		{name: "trust all ipv6", raw: "::/0", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("TRUSTED_PROXIES", tt.raw)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(cfg.TrustedProxies, tt.want) {
+				t.Errorf("TrustedProxies = %q, want %q", cfg.TrustedProxies, tt.want)
 			}
 		})
 	}

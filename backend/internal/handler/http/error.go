@@ -16,11 +16,15 @@ const (
 	codeAccountDisabled     = "ACCOUNT_DISABLED"
 	codeInvalidRefreshToken = "INVALID_REFRESH_TOKEN"
 	codeUnauthorized        = apierror.CodeUnauthorized
+	codePayloadTooLarge     = apierror.CodePayloadTooLarge
 	codeInternalError       = apierror.CodeInternalError
 	codeServiceUnavailable  = "SERVICE_UNAVAILABLE"
 )
 
-const messageInternalError = apierror.MessageInternalError
+const (
+	messageInternalError   = apierror.MessageInternalError
+	messagePayloadTooLarge = apierror.MessagePayloadTooLarge
+)
 
 // messageSessionExpired sengaja sama untuk cookie kosong, token tidak dikenal, kedaluwarsa,
 // dan token yang dipakai ulang: client cukup tahu harus login ulang.

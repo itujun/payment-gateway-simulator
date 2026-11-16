@@ -116,6 +116,7 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `REDIS_URL` | Connection string Redis |
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | Kunci AES-256 (base64 dari 32 byte) untuk mengenkripsi webhook secret merchant. Buat kunci baru untuk production dengan `openssl rand -base64 32` |
 | `JWT_SECRET` | Kunci HMAC (base64 dari 32 byte) untuk menandatangani access token login. Wajib beda dari `WEBHOOK_SECRET_ENCRYPTION_KEY`; buat kunci baru untuk production dengan cara yang sama |
+| `TRUSTED_PROXIES` | Opsional. IP atau CIDR reverse proxy (mis. Caddy), dipisah koma, yang boleh mengirim IP klien asli lewat `X-Forwarded-For`. Kosong berarti tidak ada: IP klien diambil dari koneksi, jadi tidak bisa dipalsukan lewat header. `/0` ditolak |
 
 ## Troubleshooting
 

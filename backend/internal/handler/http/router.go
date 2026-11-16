@@ -12,12 +12,19 @@ import (
 
 const apiPrefix = "/api/v1"
 
+// maxBodyBytes membatasi body setiap request. 1 MiB jauh di atas body JSON terbesar API ini
+// (beberapa KB), tapi cukup kecil supaya body raksasa tidak menghabiskan memori server.
+const maxBodyBytes = 1 << 20
+
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
+	// TrustedProxies adalah IP atau CIDR reverse proxy yang boleh mengisi X-Forwarded-For.
+	// Kosong berarti IP klien selalu diambil dari koneksi, jadi tidak bisa dipalsukan lewat header.
+	TrustedProxies []string
 	// SecureCookies menambah atribut Secure pada cookie, supaya hanya dikirim lewat HTTPS.
 	// Dimatikan di development karena server lokal memakai HTTP biasa.
 	SecureCookies bool
@@ -28,9 +35,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 
-	// Tidak ada proxy yang dipercaya sampai TRUSTED_PROXIES tersedia,
-	// jadi client tidak bisa memalsukan IP lewat header X-Forwarded-For.
-	if err := router.SetTrustedProxies(nil); err != nil {
+	// c.ClientIP() hanya membaca X-Forwarded-For bila request datang dari proxy di daftar ini.
+	// Daftar kosong (nil) berarti tidak ada proxy yang dipercaya.
+	if err := router.SetTrustedProxies(deps.TrustedProxies); err != nil {
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
@@ -41,6 +48,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		middleware.RequestID(),
 		middleware.RequestLogger(log),
 		gin.CustomRecoveryWithWriter(nil, handlePanic),
+		middleware.BodyLimit(maxBodyBytes),
 	)
 	router.NoRoute(handleNotFound)
 	router.NoMethod(handleMethodNotAllowed)

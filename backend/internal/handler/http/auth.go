@@ -115,8 +115,7 @@ type authHandler struct {
 // handler hanya memastikan body berupa JSON yang bisa dibaca.
 func (h *authHandler) register(c *gin.Context) {
 	var req registerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, codeInvalidRequest, "Body request harus berupa JSON yang valid")
+	if !bindJSON(c, &req) {
 		return
 	}
 
@@ -131,8 +130,7 @@ func (h *authHandler) register(c *gin.Context) {
 // registerMerchant menangani POST /api/v1/auth/register/merchant.
 func (h *authHandler) registerMerchant(c *gin.Context) {
 	var req registerMerchantRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, codeInvalidRequest, "Body request harus berupa JSON yang valid")
+	if !bindJSON(c, &req) {
 		return
 	}
 
@@ -149,8 +147,7 @@ func (h *authHandler) registerMerchant(c *gin.Context) {
 // login menangani POST /api/v1/auth/login.
 func (h *authHandler) login(c *gin.Context) {
 	var req loginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, codeInvalidRequest, "Body request harus berupa JSON yang valid")
+	if !bindJSON(c, &req) {
 		return
 	}
 

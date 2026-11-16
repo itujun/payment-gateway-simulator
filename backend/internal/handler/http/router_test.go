@@ -147,3 +147,93 @@ func TestRouter_LogsPanicWithRequestID(t *testing.T) {
 		t.Errorf("logged status = %v, want %d", got, http.StatusInternalServerError)
 	}
 }
+
+func TestRouter_BodyLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	// JSON yang valid tapi lebih besar dari maxBodyBytes, supaya yang menolak adalah batas ukuran,
+	// bukan parser JSON.
+	oversized := `{"email":"` + strings.Repeat("a", maxBodyBytes) + `","password":"x"}`
+
+	tests := []struct {
+		name string
+		// chunked menghapus Content-Length, jadi middleware tidak bisa menolak lebih awal
+		// dan batasnya ditegakkan saat handler membaca body.
+		chunked bool
+	}{
+		{name: "content length over the limit"},
+		{name: "chunked body over the limit", chunked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := &fakeAuthService{}
+			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(oversized))
+			if tt.chunked {
+				request.ContentLength = -1
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusRequestEntityTooLarge {
+				t.Errorf("status = %d, want %d", recorder.Code, http.StatusRequestEntityTooLarge)
+			}
+			wantBody := `{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Body request terlalu besar"}}`
+			if got := recorder.Body.String(); got != wantBody {
+				t.Errorf("body = %s, want %s", got, wantBody)
+			}
+			if service.calls != 0 {
+				t.Errorf("usecase called %d times, want 0", service.calls)
+			}
+		})
+	}
+}
+
+func TestRouter_ClientIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name           string
+		trustedProxies []string
+		remoteAddr     string
+		want           string
+	}{
+		{name: "no trusted proxy ignores the header", remoteAddr: "10.0.0.5:4000", want: "10.0.0.5"},
+		{name: "trusted proxy forwards the client ip", trustedProxies: []string{"10.0.0.0/8"}, remoteAddr: "10.0.0.5:4000", want: "203.0.113.7"},
+		{name: "untrusted sender cannot spoof", trustedProxies: []string{"10.0.0.0/8"}, remoteAddr: "198.51.100.9:4000", want: "198.51.100.9"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.InfoLevel)
+			router, err := NewRouter(zap.New(core), Dependencies{TrustedProxies: tt.trustedProxies})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+			request.RemoteAddr = tt.remoteAddr
+			request.Header.Set("X-Forwarded-For", "203.0.113.7")
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			completed := logs.FilterMessage("request completed").All()
+			if len(completed) != 1 {
+				t.Fatalf("got %d request log lines, want 1", len(completed))
+			}
+			if got := completed[0].ContextMap()["client_ip"]; got != tt.want {
+				t.Errorf("client_ip = %v, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewRouter_RejectsInvalidTrustedProxy(t *testing.T) {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{TrustedProxies: []string{"caddy"}}); err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
