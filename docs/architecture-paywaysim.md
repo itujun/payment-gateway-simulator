@@ -53,6 +53,7 @@ backend/
 │   ├── config/                # load & validasi env var (fail fast kalau ada yang kosong)
 │   ├── logger/                # setup zap + logger per request lewat context
 │   ├── password/              # hash & verifikasi password Argon2id (format PHC)
+│   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
 │   ├── usecase/                # business logic: auth/, wallet/, payment/, refund/, webhook/
 │   ├── repository/
