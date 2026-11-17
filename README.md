@@ -90,6 +90,7 @@ Backend (from `backend/`):
 |---|---|
 | `make test` | Unit tests with the race detector, same as CI |
 | `make lint` | golangci-lint, same as CI |
+| `make docs` | Regenerate the API docs (OpenAPI 2.0) in `internal/apidocs` from the swag annotations; CI fails if they are stale |
 | `make migrate-up` | Apply all pending migrations (`n=2` for only two) |
 | `make migrate-down` | Roll back one migration (`n=2` for two) |
 | `make migrate-version` | Show the current schema version |

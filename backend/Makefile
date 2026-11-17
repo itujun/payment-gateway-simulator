@@ -4,7 +4,7 @@
 MIGRATIONS_DIR := db/migrations
 MIGRATE := migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)"
 
-.PHONY: lint test migrate-up migrate-down migrate-version migrate-create
+.PHONY: lint test docs migrate-up migrate-down migrate-version migrate-create
 
 # Perintah yang sama dijalankan CI (.github/workflows/ci.yml).
 lint:
@@ -12,6 +12,15 @@ lint:
 
 test:
 	go test -race ./...
+
+# Dokumentasi API dari anotasi swag di handler. swag dikunci versinya lewat baris tool di go.mod.
+# swag fmt merapikan kolom anotasi; init menulis ulang internal/apidocs (jangan diedit manual).
+# CI menjalankan target ini lalu gagal bila ada file yang berubah.
+SWAG_DIRS := ./internal/handler/http,./internal/apierror
+
+docs:
+	go tool swag fmt -g doc.go -d $(SWAG_DIRS)
+	go tool swag init -q -g doc.go -d $(SWAG_DIRS) -o ./internal/apidocs --outputTypes go,json --requiredByDefault
 
 # Tanpa n: semua migration yang belum jalan. Contoh: make migrate-up n=2
 migrate-up:

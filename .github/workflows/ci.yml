@@ -36,6 +36,12 @@ jobs:
       # Gagal bila kode di sqlcgen tidak sama dengan hasil sqlc generate dari db/queries dan migrations.
       - name: Check sqlc generated code
         run: docker run --rm -v "$PWD:/src:ro" -w /src sqlc/sqlc:1.31.1 diff
+      # Gagal bila anotasi swag belum dirapikan atau internal/apidocs tidak sama dengan hasil make docs.
+      - name: Check API docs are up to date
+        run: |
+          make docs
+          git status --porcelain -- .
+          test -z "$(git status --porcelain -- .)"
 
   test:
     runs-on: ubuntu-latest

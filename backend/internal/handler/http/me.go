@@ -14,6 +14,19 @@ import (
 
 // me menangani GET /api/v1/me: profil akun pemilik access token, dibaca langsung dari database.
 // Dipakai frontend untuk menampilkan profil dan memeriksa sesi saat halaman dibuka.
+//
+//	@Summary		Current account
+//	@Description	Returns the account that owns the access token, read fresh from the database.
+//	@Tags			account
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Success		200	{object}	userResponse
+//	@Failure		401	{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403	{object}	apierror.Response	"ACCOUNT_DISABLED"
+//	@Failure		429	{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429	{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500	{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/me [get]
 func (h *authHandler) me(c *gin.Context) {
 	ctx := c.Request.Context()
 	claims, ok := middleware.ClaimsFrom(c)

@@ -90,6 +90,7 @@ Backend (dari `backend/`):
 |---|---|
 | `make test` | Unit test dengan race detector, sama dengan CI |
 | `make lint` | golangci-lint, sama dengan CI |
+| `make docs` | Generate ulang dokumentasi API (OpenAPI 2.0) di `internal/apidocs` dari anotasi swag; CI gagal bila belum diperbarui |
 | `make migrate-up` | Pasang semua migration yang belum jalan (`n=2` untuk dua saja) |
 | `make migrate-down` | Mundur satu migration (`n=2` untuk dua) |
 | `make migrate-version` | Tampilkan versi skema saat ini |

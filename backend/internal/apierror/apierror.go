@@ -20,17 +20,20 @@ const MessagePayloadTooLarge = "Body request terlalu besar"
 // MessageInternalError sengaja umum: detail error hanya masuk log, tidak ke client.
 const MessageInternalError = "Terjadi kesalahan pada server"
 
-type detail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
+// Detail adalah isi error: kode untuk dibaca program, pesan untuk ditampilkan ke user.
+type Detail struct {
+	Code    string `json:"code" example:"VALIDATION_ERROR"`
+	Message string `json:"message" example:"Format email tidak valid"`
+} //	@name	ErrorDetail
 
-type response struct {
-	Error detail `json:"error"`
-}
+// Response adalah format tunggal setiap error API. Di-export supaya dokumentasi API
+// (swag) bisa menampilkannya.
+type Response struct {
+	Error Detail `json:"error"`
+} //	@name	ErrorResponse
 
 // Abort menghentikan chain handler dan menulis
 // {"error":{"code":"...","message":"..."}}.
 func Abort(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, response{Error: detail{Code: code, Message: message}})
+	c.AbortWithStatusJSON(status, Response{Error: Detail{Code: code, Message: message}})
 }

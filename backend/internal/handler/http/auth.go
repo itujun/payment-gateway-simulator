@@ -33,42 +33,43 @@ const (
 )
 
 type registerRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
+	Email    string `json:"email" example:"budi@example.com"`
+	Password string `json:"password" example:"rahasia123"`
+} //	@name	RegisterRequest
 
 // userResponse adalah bentuk User yang boleh dilihat client: tanpa PasswordHash.
+// Tag swaggertype memberi tahu swag bahwa uuid.UUID dikirim sebagai string, bukan array byte.
 type userResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
-}
+	ID        uuid.UUID `json:"id" swaggertype:"string" format:"uuid"`
+	Email     string    `json:"email" example:"budi@example.com"`
+	Role      string    `json:"role" enums:"user,merchant,admin"`
+	CreatedAt time.Time `json:"created_at" format:"date-time"`
+} //	@name	User
 
 func newUserResponse(u domain.User) userResponse {
 	return userResponse{ID: u.ID, Email: u.Email, Role: string(u.Role), CreatedAt: u.CreatedAt}
 }
 
 type registerMerchantRequest struct {
-	Email        string `json:"email"`
-	Password     string `json:"password"`
-	BusinessName string `json:"business_name"`
-}
+	Email        string `json:"email" example:"toko@example.com"`
+	Password     string `json:"password" example:"rahasia123"`
+	BusinessName string `json:"business_name" example:"TokoKopi"`
+} //	@name	RegisterMerchantRequest
 
 // merchantResponse sengaja tanpa api_key_hash dan webhook_secret_encrypted.
 type merchantResponse struct {
-	ID           uuid.UUID `json:"id"`
-	BusinessName string    `json:"business_name"`
-	APIKeyPrefix string    `json:"api_key_prefix"`
-	CreatedAt    time.Time `json:"created_at"`
-}
+	ID           uuid.UUID `json:"id" swaggertype:"string" format:"uuid"`
+	BusinessName string    `json:"business_name" example:"TokoKopi"`
+	APIKeyPrefix string    `json:"api_key_prefix" example:"pws_sk_AbCdEfGh"`
+	CreatedAt    time.Time `json:"created_at" format:"date-time"`
+} //	@name	Merchant
 
 // registerMerchantResponse memuat api_key asli: satu-satunya saat nilai ini terlihat.
 type registerMerchantResponse struct {
 	User     userResponse     `json:"user"`
 	Merchant merchantResponse `json:"merchant"`
-	APIKey   string           `json:"api_key"`
-}
+	APIKey   string           `json:"api_key" example:"pws_sk_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg"`
+} //	@name	RegisterMerchantResponse
 
 func newRegisterMerchantResponse(r auth.MerchantRegistration) registerMerchantResponse {
 	return registerMerchantResponse{
@@ -84,18 +85,18 @@ func newRegisterMerchantResponse(r auth.MerchantRegistration) registerMerchantRe
 }
 
 type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
+	Email    string `json:"email" example:"budi@example.com"`
+	Password string `json:"password" example:"rahasia123"`
+} //	@name	LoginRequest
 
 // loginResponse dipakai login dan refresh. Sengaja tanpa refresh token: nilai itu hanya dikirim lewat cookie HttpOnly,
 // supaya JavaScript di halaman (termasuk skrip XSS) tidak bisa membacanya.
 type loginResponse struct {
-	AccessToken string       `json:"access_token"`
-	TokenType   string       `json:"token_type"`
-	ExpiresIn   int          `json:"expires_in"`
+	AccessToken string       `json:"access_token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."`
+	TokenType   string       `json:"token_type" example:"Bearer"`
+	ExpiresIn   int          `json:"expires_in" example:"900"`
 	User        userResponse `json:"user"`
-}
+} //	@name	LoginResponse
 
 func newLoginResponse(r auth.LoginResult) loginResponse {
 	return loginResponse{
@@ -113,6 +114,22 @@ type authHandler struct {
 
 // register menangani POST /api/v1/auth/register. Validasi isi field ada di usecase,
 // handler hanya memastikan body berupa JSON yang bisa dibaca.
+//
+//	@Summary		Register a user
+//	@Description	Creates a user account with an empty wallet. The role is always "user".
+//	@Description	Password: 8-128 characters with at least one letter and one digit.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		registerRequest	true	"New account"
+//	@Success		201		{object}	userResponse
+//	@Failure		400		{object}	apierror.Response	"INVALID_REQUEST or VALIDATION_ERROR"
+//	@Failure		409		{object}	apierror.Response	"EMAIL_ALREADY_EXISTS"
+//	@Failure		413		{object}	apierror.Response	"PAYLOAD_TOO_LARGE"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/auth/register [post]
 func (h *authHandler) register(c *gin.Context) {
 	var req registerRequest
 	if !bindJSON(c, &req) {
@@ -128,6 +145,22 @@ func (h *authHandler) register(c *gin.Context) {
 }
 
 // registerMerchant menangani POST /api/v1/auth/register/merchant.
+//
+//	@Summary		Register a merchant
+//	@Description	Creates a merchant account and its API key. The api_key is shown only in this response;
+//	@Description	afterwards only api_key_prefix is available.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		registerMerchantRequest	true	"New merchant account"
+//	@Success		201		{object}	registerMerchantResponse
+//	@Failure		400		{object}	apierror.Response	"INVALID_REQUEST or VALIDATION_ERROR"
+//	@Failure		409		{object}	apierror.Response	"EMAIL_ALREADY_EXISTS"
+//	@Failure		413		{object}	apierror.Response	"PAYLOAD_TOO_LARGE"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/auth/register/merchant [post]
 func (h *authHandler) registerMerchant(c *gin.Context) {
 	var req registerMerchantRequest
 	if !bindJSON(c, &req) {
@@ -145,6 +178,24 @@ func (h *authHandler) registerMerchant(c *gin.Context) {
 }
 
 // login menangani POST /api/v1/auth/login.
+//
+//	@Summary		Log in
+//	@Description	Returns a 15-minute access token in the body and sets the refresh token as an
+//	@Description	HttpOnly cookie (refresh_token, Path=/api/v1/auth, 7 days).
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		loginRequest	true	"Credentials"
+//	@Success		200		{object}	loginResponse
+//	@Header			200		{string}	Set-Cookie			"refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict"
+//	@Failure		400		{object}	apierror.Response	"INVALID_REQUEST"
+//	@Failure		401		{object}	apierror.Response	"INVALID_CREDENTIALS"
+//	@Failure		403		{object}	apierror.Response	"ACCOUNT_DISABLED"
+//	@Failure		413		{object}	apierror.Response	"PAYLOAD_TOO_LARGE"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/auth/login [post]
 func (h *authHandler) login(c *gin.Context) {
 	var req loginRequest
 	if !bindJSON(c, &req) {
@@ -170,6 +221,20 @@ func (h *authHandler) login(c *gin.Context) {
 
 // refresh menangani POST /api/v1/auth/refresh. Refresh token dibaca dari cookie, bukan body,
 // lalu ditukar dengan access token dan refresh token baru.
+//
+//	@Summary		Refresh the session
+//	@Description	Exchanges the refresh_token cookie for a new access token and a new refresh token cookie.
+//	@Description	Each refresh token works once; reusing an old one logs out every session of that account.
+//	@Tags			auth
+//	@Produce		json
+//	@Success		200	{object}	loginResponse
+//	@Header			200	{string}	Set-Cookie			"refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict"
+//	@Failure		401	{object}	apierror.Response	"INVALID_REFRESH_TOKEN"
+//	@Failure		403	{object}	apierror.Response	"ACCOUNT_DISABLED"
+//	@Failure		429	{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429	{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500	{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/auth/refresh [post]
 func (h *authHandler) refresh(c *gin.Context) {
 	refreshToken, err := c.Cookie(refreshTokenCookieName)
 	if err != nil || refreshToken == "" {
