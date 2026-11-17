@@ -33,7 +33,7 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Lint (dari `backend/`): `make lint` (golangci-lint v2.15.0, sama dengan CI; pasang: `GOTOOLCHAIN=go1.27.3 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`). `make test` = test yang dijalankan CI
 - CI (`.github/workflows/ci.yml`): `lint` (+ `sqlc diff`) ∥ `test` ∥ `migrations` (up → down semua → up di PostgreSQL 18) → `build` image; `frontend` (`npm ci`, lint, format:check, build) jalan sendiri secara paralel. Naikkan versi golangci-lint di workflow dan perintah pasang di atas bersamaan
 - Frontend (dari `frontend/`, npm): `npm install` (sekali), `npm run dev` (Vite di `localhost:5173`, `/api` di-proxy ke `localhost:8080`), `npm run build` (typecheck `tsc -b` + build ke `dist/`), `npm run lint` (oxlint, warning = gagal), `npm run format` / `npm run format:check` (Prettier + urutan class Tailwind). Komponen shadcn: `npx shadcn@latest add <nama>` lalu `npm run format` (masuk ke `src/components/ui/`, jangan diketik ulang manual)
-- Generate Swagger/OpenAPI (dari `backend/`): `make docs` (swag v1 → `internal/apidocs`, Swagger UI di `/api/docs/` bila `ENABLE_API_DOCS=true`)
+- Generate Swagger/OpenAPI (dari `backend/`): `make docs` (swag v1.16.6 lewat `go tool`, versi dikunci baris `tool` di `go.mod`; `swag fmt` merapikan anotasi lalu `swag init` menulis `internal/apidocs`, di-commit, jangan diedit manual; info umum API di `internal/handler/http/doc.go`; CI `lint` gagal bila `make docs` mengubah file. Swagger UI di `/api/docs/` bila `ENABLE_API_DOCS=true`)
 
 ## Aturan Clean Architecture (WAJIB)
 
