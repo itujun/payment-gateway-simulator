@@ -197,3 +197,45 @@ func TestLoadTrustedProxies(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadEnableAPIDocs(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    bool
+		wantErr bool
+	}{
+		{name: "unset is off", raw: "", want: false},
+		{name: "true", raw: "true", want: true},
+		{name: "false", raw: "false", want: false},
+		// Nilai yang diterima strconv.ParseBool tetap ditolak: hanya "true" atau "false".
+		{name: "one", raw: "1", wantErr: true},
+		{name: "upper case", raw: "TRUE", wantErr: true},
+		{name: "typo", raw: "ture", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("ENABLE_API_DOCS", tt.raw)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.EnableAPIDocs != tt.want {
+				t.Errorf("EnableAPIDocs = %v, want %v", cfg.EnableAPIDocs, tt.want)
+			}
+		})
+	}
+}

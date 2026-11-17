@@ -109,6 +109,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		RateLimiter:    ratelimit.NewLimiter(redisClient),
 		TrustedProxies: cfg.TrustedProxies,
 		SecureCookies:  cfg.IsProduction(),
+		EnableAPIDocs:  cfg.EnableAPIDocs,
 	})
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)

@@ -56,6 +56,7 @@ var routePolicy = map[string]policy{
 	"POST /api/v1/auth/login":             {limits: limited("login-ip", "login-email")},
 	"POST /api/v1/auth/refresh":           {limits: limited("refresh-ip")},
 	"GET /api/v1/me":                      {roles: allRoles, limits: limited("user-read")},
+	"GET /api/docs/*any":                  {limits: exemptLimit("halaman dokumentasi statis, hanya ada bila ENABLE_API_DOCS=true")},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -183,11 +184,17 @@ func TestRoutePolicy_Enforced(t *testing.T) {
 }
 
 // newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route
-// dan rate limit-nya, jadi hasil handler di belakangnya tidak penting.
+// dan rate limit-nya, jadi hasil handler di belakangnya tidak penting. Semua fitur opsional
+// dinyalakan (mis. EnableAPIDocs), supaya route-nya juga wajib tercatat di routePolicy.
 func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Limiter) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: &fakeAuthService{}, AccessTokens: tokens, RateLimiter: limiter})
+	router, err := NewRouter(zap.NewNop(), Dependencies{
+		Auth:          &fakeAuthService{},
+		AccessTokens:  tokens,
+		RateLimiter:   limiter,
+		EnableAPIDocs: true,
+	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -228,27 +235,36 @@ func serveWithToken(router *gin.Engine, method, path, authorization string) *htt
 	return recorder
 }
 
-// concretePath mengganti parameter path (mis. ":id") dengan UUID, supaya route-nya bisa dipanggil.
+// concretePath mengganti parameter path supaya route-nya bisa dipanggil: ":id" menjadi UUID,
+// wildcard "*file" menjadi "index.html".
 func concretePath(path string) string {
 	segments := strings.Split(path, "/")
 	for i, segment := range segments {
-		if strings.HasPrefix(segment, ":") {
+		switch {
+		case strings.HasPrefix(segment, ":"):
 			segments[i] = uuid.NewString()
+		case strings.HasPrefix(segment, "*"):
+			segments[i] = "index.html"
 		}
 	}
 	return strings.Join(segments, "/")
 }
 
 // errorCode membaca error.code dari body; string kosong bila response bukan error.
+// Response non-JSON (mis. halaman HTML Swagger UI) juga bukan error API, karena penjaga
+// dan handler selalu menulis error sebagai JSON.
 func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	t.Helper()
+	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
+		return ""
+	}
 	var body struct {
 		Error struct {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
-		t.Fatalf("response is not JSON: %s", recorder.Body.String())
+		t.Fatalf("response is not valid JSON: %s", recorder.Body.String())
 	}
 	return body.Error.Code
 }

@@ -54,6 +54,8 @@ curl http://localhost:8080/api/v1/health   # {"status":"OK"}, the process is run
 curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL and Redis are reachable
 ```
 
+The interactive API docs (Swagger UI) are at <http://localhost:8080/api/docs/>. Log in through `POST /auth/login`, then paste `Bearer <access_token>` into **Authorize** to try routes that need a login.
+
 To see the frontend, start the dev server (it proxies `/api` to port 8080):
 
 ```bash
@@ -118,6 +120,7 @@ The API reads its configuration from environment variables and refuses to start 
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | AES-256 key (base64 of 32 bytes) that encrypts merchant webhook secrets. Generate a new one for production with `openssl rand -base64 32` |
 | `JWT_SECRET` | HMAC key (base64 of 32 bytes) that signs login access tokens. Must differ from `WEBHOOK_SECRET_ENCRYPTION_KEY`; generate a new one for production the same way |
 | `TRUSTED_PROXIES` | Optional. Comma-separated IPs or CIDRs of reverse proxies (e.g. Caddy) allowed to pass the real client IP via `X-Forwarded-For`. Empty means none: the client IP comes from the connection, so it cannot be spoofed with a header. `/0` is rejected |
+| `ENABLE_API_DOCS` | Optional, `true` or `false` (default). Serves Swagger UI at `/api/docs/`. On in `.env.example` and compose for local work; keep it off in production unless the docs should be public |
 
 ## Troubleshooting
 

@@ -54,6 +54,8 @@ curl http://localhost:8080/api/v1/health   # {"status":"OK"}, proses berjalan
 curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL dan Redis terjangkau
 ```
 
+Dokumentasi API interaktif (Swagger UI) ada di <http://localhost:8080/api/docs/>. Login lewat `POST /auth/login`, lalu tempel `Bearer <access_token>` di **Authorize** untuk mencoba route yang wajib login.
+
 Untuk melihat frontend, nyalakan dev server (`/api` diteruskan ke port 8080):
 
 ```bash
@@ -118,6 +120,7 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | Kunci AES-256 (base64 dari 32 byte) untuk mengenkripsi webhook secret merchant. Buat kunci baru untuk production dengan `openssl rand -base64 32` |
 | `JWT_SECRET` | Kunci HMAC (base64 dari 32 byte) untuk menandatangani access token login. Wajib beda dari `WEBHOOK_SECRET_ENCRYPTION_KEY`; buat kunci baru untuk production dengan cara yang sama |
 | `TRUSTED_PROXIES` | Opsional. IP atau CIDR reverse proxy (mis. Caddy), dipisah koma, yang boleh mengirim IP klien asli lewat `X-Forwarded-For`. Kosong berarti tidak ada: IP klien diambil dari koneksi, jadi tidak bisa dipalsukan lewat header. `/0` ditolak |
+| `ENABLE_API_DOCS` | Opsional, `true` atau `false` (bawaan). Menyajikan Swagger UI di `/api/docs/`. Menyala di `.env.example` dan compose untuk kerja lokal; matikan di production kecuali dokumentasi memang ingin terbuka untuk umum |
 
 ## Troubleshooting
 

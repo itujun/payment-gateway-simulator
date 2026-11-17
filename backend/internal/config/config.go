@@ -37,6 +37,8 @@ type Config struct {
 	// TrustedProxies adalah IP atau CIDR reverse proxy (mis. Caddy) yang boleh mengisi
 	// header X-Forwarded-For. Kosong berarti tidak ada: IP klien diambil dari koneksi.
 	TrustedProxies []string
+	// EnableAPIDocs menyalakan Swagger UI di /api/docs/. Mati bila tidak diisi.
+	EnableAPIDocs bool
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -50,7 +52,9 @@ func Load() (*Config, error) {
 	jwtSecret, jwtSecretErr := parseSecretKey("JWT_SECRET")
 	keyReuseErr := requireDistinctKeys(jwtSecret, webhookSecretKey)
 	trustedProxies, trustedProxiesErr := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
-	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr, trustedProxiesErr); err != nil {
+	enableAPIDocs, enableAPIDocsErr := parseFlag("ENABLE_API_DOCS")
+	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
+		trustedProxiesErr, enableAPIDocsErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -61,6 +65,7 @@ func Load() (*Config, error) {
 		WebhookSecretKey: webhookSecretKey,
 		JWTSecret:        jwtSecret,
 		TrustedProxies:   trustedProxies,
+		EnableAPIDocs:    enableAPIDocs,
 	}, nil
 }
 
@@ -97,6 +102,20 @@ func parsePort(raw string) (int, error) {
 		return 0, fmt.Errorf("PORT must be a number between 1 and %d, got %q", maxPort, raw)
 	}
 	return port, nil
+}
+
+// parseFlag membaca env bernilai "true" atau "false"; kosong berarti false.
+// Sengaja lebih ketat dari strconv.ParseBool (yang juga menerima "1", "t", "TRUE"), supaya
+// salah ketik seperti "ture" ketahuan saat startup, bukan diam-diam dianggap mati.
+func parseFlag(name string) (bool, error) {
+	switch raw := os.Getenv(name); raw {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s must be \"true\" or \"false\", got %q", name, raw)
+	}
 }
 
 // parseSecretKey membaca kunci rahasia 32 byte dalam base64, dibuat dengan: openssl rand -base64 32.

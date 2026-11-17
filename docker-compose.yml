@@ -57,6 +57,7 @@ services:
       # Kunci dev, sama dengan .env.example: go run dan container ini memakai database yang sama.
       WEBHOOK_SECRET_ENCRYPTION_KEY: A5IVKsip5r3NRR5YONY2HoZKV+sCWPfr6n7c56WybRc=
       JWT_SECRET: xnkOEF0JI0fw2oxOO9UgyYZk2kKpHZ4NUqc0+Zd55OQ=
+      ENABLE_API_DOCS: "true"
     # Bentrok dengan go run di host karena port sama; jalankan salah satu saja.
     ports:
       - "127.0.0.1:8080:8080"

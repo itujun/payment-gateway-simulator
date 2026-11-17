@@ -32,6 +32,9 @@ type Dependencies struct {
 	// SecureCookies menambah atribut Secure pada cookie, supaya hanya dikirim lewat HTTPS.
 	// Dimatikan di development karena server lokal memakai HTTP biasa.
 	SecureCookies bool
+	// EnableAPIDocs memasang Swagger UI di /api/docs/. Mati secara default, supaya peta seluruh
+	// API tidak terbuka di production kecuali memang dipilih.
+	EnableAPIDocs bool
 }
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
@@ -64,6 +67,10 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	)
 	router.NoRoute(handleNotFound)
 	router.NoMethod(handleMethodNotAllowed)
+
+	if deps.EnableAPIDocs {
+		router.GET(apiDocsPath+"/*any", apiDocs())
+	}
 
 	api := router.Group(apiPrefix)
 	api.GET("/health", health)
