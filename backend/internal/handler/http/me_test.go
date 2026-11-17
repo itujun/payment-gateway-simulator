@@ -69,7 +69,7 @@ func TestMe(t *testing.T) {
 			core, logs := observer.New(zapcore.InfoLevel)
 			tokens := newTestTokens(t)
 			service := &fakeAuthService{user: stored, err: tt.serviceErr}
-			router, err := NewRouter(zap.New(core), Dependencies{Auth: service, AccessTokens: tokens})
+			router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service, AccessTokens: tokens})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}

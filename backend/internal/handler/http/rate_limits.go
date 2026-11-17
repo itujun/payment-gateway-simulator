@@ -1,0 +1,24 @@
+package httphandler
+
+import (
+	"time"
+
+	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
+)
+
+// Jatah rate limit per route. Nama rule menjadi bagian key Redis, jadi route yang memakai
+// rule yang sama berbagi jatah (mis. kedua route register).
+// Burst sama dengan Limit: subjek baru bisa mendapat hampir 2× Limit di periode pertama,
+// lalu stabil di Limit per Period. Angka di bawah sudah memperhitungkan itu.
+var (
+	// Register menjalankan Argon2id yang sengaja mahal, jadi dibatasi paling ketat.
+	ruleRegisterIP = ratelimit.Rule{Name: "register-ip", Limit: 10, Period: time.Hour}
+	// Login dibatasi per IP dan per email: penyerang yang berganti-ganti IP tetap
+	// dibatasi per akun, dan satu IP tidak bisa mencoba banyak akun sekaligus.
+	ruleLoginIP    = ratelimit.Rule{Name: "login-ip", Limit: 20, Period: 15 * time.Minute}
+	ruleLoginEmail = ratelimit.Rule{Name: "login-email", Limit: 5, Period: 15 * time.Minute}
+	// Refresh dipanggil frontend setiap access token habis (15 menit), jadi jatahnya longgar.
+	ruleRefreshIP = ratelimit.Rule{Name: "refresh-ip", Limit: 20, Period: time.Minute}
+	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
+	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
+)

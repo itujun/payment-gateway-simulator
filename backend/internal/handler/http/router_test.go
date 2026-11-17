@@ -10,10 +10,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// allowAll mengizinkan semua request: pengganti Redis di test yang tidak menguji rate limit.
+type allowAll struct{}
+
+func (allowAll) Allow(context.Context, ratelimit.Rule, string) (ratelimit.Result, error) {
+	return ratelimit.Result{Allowed: true}, nil
+}
 
 func TestRouter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -80,7 +88,7 @@ func TestRouter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			router, err := NewRouter(zap.NewNop(), Dependencies{ReadinessChecks: tt.checks})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, ReadinessChecks: tt.checks})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -105,7 +113,7 @@ func TestRouter_LogsPanicWithRequestID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	core, logs := observer.New(zapcore.DebugLevel)
-	router, err := NewRouter(zap.New(core), Dependencies{})
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -168,7 +176,7 @@ func TestRouter_BodyLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -211,7 +219,7 @@ func TestRouter_ClientIP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zapcore.InfoLevel)
-			router, err := NewRouter(zap.New(core), Dependencies{TrustedProxies: tt.trustedProxies})
+			router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, TrustedProxies: tt.trustedProxies})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -233,7 +241,13 @@ func TestRouter_ClientIP(t *testing.T) {
 }
 
 func TestNewRouter_RejectsInvalidTrustedProxy(t *testing.T) {
-	if _, err := NewRouter(zap.NewNop(), Dependencies{TrustedProxies: []string{"caddy"}}); err == nil {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, TrustedProxies: []string{"caddy"}}); err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestNewRouter_RequiresRateLimiter(t *testing.T) {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{}); err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
@@ -105,6 +106,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		},
 		Auth:           authService,
 		AccessTokens:   tokens,
+		RateLimiter:    ratelimit.NewLimiter(redisClient),
 		TrustedProxies: cfg.TrustedProxies,
 		SecureCookies:  cfg.IsProduction(),
 	})

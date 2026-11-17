@@ -2,6 +2,7 @@ package httphandler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,38 +14,52 @@ import (
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/apierror"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"go.uber.org/zap"
 )
 
-// policy adalah aturan akses satu route. roles kosong berarti public (tanpa login).
-// Untuk route khusus role tertentu, tulis policy{roles: []domain.Role{domain.RoleUser}}.
+// policy adalah aturan satu route: siapa boleh memanggil (roles) dan jatah request-nya (limits).
+// roles kosong berarti public (tanpa login); route login memakai roles: allRoles,
+// atau daftar role tertentu, mis. []domain.Role{domain.RoleUser}.
 type policy struct {
-	roles []domain.Role
+	roles  []domain.Role
+	limits limitPolicy
 }
+
+// limitPolicy wajib diisi lewat limited atau exemptLimit, supaya setiap route
+// memutuskan rate limit-nya secara sadar.
+type limitPolicy struct {
+	// rules adalah nama rule yang diperiksa, sesuai urutan di chain.
+	rules []string
+	// exemptReason menjelaskan kenapa route ini tidak dibatasi.
+	exemptReason string
+}
+
+func limited(rules ...string) limitPolicy { return limitPolicy{rules: rules} }
+
+func exemptLimit(reason string) limitPolicy { return limitPolicy{exemptReason: reason} }
 
 var allRoles = []domain.Role{domain.RoleUser, domain.RoleMerchant, domain.RoleAdmin}
 
-var (
-	public        = policy{}
-	authenticated = policy{roles: allRoles}
-)
-
-// routePolicy adalah daftar resmi siapa boleh memanggil route apa. Setiap route di router
-// wajib ada di sini: TestRoutePolicy_CoversEveryRoute gagal bila ada yang terlewat, dan
-// TestRoutePolicy_Enforced membuktikan router benar-benar menegakkannya.
+// routePolicy adalah daftar resmi aturan setiap route. Setiap route di router wajib ada di sini:
+// TestRoutePolicy_CoversEveryRoute gagal bila ada yang terlewat, sedangkan TestRoutePolicy_Enforced
+// dan TestRoutePolicy_LimitsEnforced membuktikan router benar-benar menegakkannya.
+// Nama rule ditulis ulang sebagai teks, tidak mengambil dari rate_limits.go, supaya daftar ini
+// tetap menjadi pembanding yang terpisah dari kode yang diuji.
 var routePolicy = map[string]policy{
-	"GET /api/v1/health":                  public,
-	"GET /api/v1/ready":                   public,
-	"POST /api/v1/auth/register":          public,
-	"POST /api/v1/auth/register/merchant": public,
-	"POST /api/v1/auth/login":             public,
-	"POST /api/v1/auth/refresh":           public,
-	"GET /api/v1/me":                      authenticated,
+	"GET /api/v1/health":                  {limits: exemptLimit("probe monitoring, tanpa data user")},
+	"GET /api/v1/ready":                   {limits: exemptLimit("probe monitoring, hanya ping PostgreSQL dan Redis")},
+	"POST /api/v1/auth/register":          {limits: limited("register-ip")},
+	"POST /api/v1/auth/register/merchant": {limits: limited("register-ip")},
+	"POST /api/v1/auth/login":             {limits: limited("login-ip", "login-email")},
+	"POST /api/v1/auth/refresh":           {limits: limited("refresh-ip")},
+	"GET /api/v1/me":                      {roles: allRoles, limits: limited("user-read")},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
-	router := newPolicyRouter(t, newTestTokens(t))
+	router := newPolicyRouter(t, newTestTokens(t), allowAll{})
 
 	registered := map[string]bool{}
 	for _, route := range router.Routes() {
@@ -61,9 +76,72 @@ func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
 	}
 }
 
+func TestRoutePolicy_DeclaresLimits(t *testing.T) {
+	for key, p := range routePolicy {
+		hasRules := len(p.limits.rules) > 0
+		hasReason := p.limits.exemptReason != ""
+		if hasRules == hasReason {
+			t.Errorf("%s: limits must use either limited(...) or exemptLimit(reason)", key)
+		}
+	}
+}
+
+// TestRoutePolicy_LimitsEnforced membuktikan setiap route memeriksa tepat rule yang tercatat,
+// dengan urutan yang sama, dan route ber-login baru dihitung setelah lolos Auth.
+func TestRoutePolicy_LimitsEnforced(t *testing.T) {
+	tokens := newTestTokens(t)
+
+	for key, p := range routePolicy {
+		method, path, _ := strings.Cut(key, " ")
+		path = concretePath(path)
+
+		t.Run(key, func(t *testing.T) {
+			limiter := &recordingLimiter{}
+			router := newPolicyRouter(t, tokens, limiter)
+
+			authorization := ""
+			if len(p.roles) > 0 {
+				authorization = newBearer(t, tokens, p.roles[0])
+			}
+			// Body berisi email supaya rule per email ikut diperiksa.
+			request := httptest.NewRequest(method, path, strings.NewReader(`{"email":"user@example.com"}`))
+			if authorization != "" {
+				request.Header.Set("Authorization", authorization)
+			}
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			if !slices.Equal(limiter.rules, p.limits.rules) {
+				t.Errorf("checked rules %v, want %v", limiter.rules, p.limits.rules)
+			}
+		})
+
+		if len(p.roles) == 0 {
+			continue
+		}
+		t.Run(key+" without token", func(t *testing.T) {
+			limiter := &recordingLimiter{}
+			router := newPolicyRouter(t, tokens, limiter)
+			serveWithToken(router, method, path, "")
+			if len(limiter.rules) != 0 {
+				t.Errorf("rejected request checked rules %v; rate limit must run after Auth", limiter.rules)
+			}
+		})
+	}
+}
+
+// recordingLimiter mencatat nama rule yang diperiksa, lalu selalu mengizinkan.
+type recordingLimiter struct {
+	rules []string
+}
+
+func (r *recordingLimiter) Allow(_ context.Context, rule ratelimit.Rule, _ string) (ratelimit.Result, error) {
+	r.rules = append(r.rules, rule.Name)
+	return ratelimit.Result{Allowed: true}, nil
+}
+
 func TestRoutePolicy_Enforced(t *testing.T) {
 	tokens := newTestTokens(t)
-	router := newPolicyRouter(t, tokens)
+	router := newPolicyRouter(t, tokens, allowAll{})
 
 	for key, p := range routePolicy {
 		method, path, _ := strings.Cut(key, " ")
@@ -104,12 +182,12 @@ func TestRoutePolicy_Enforced(t *testing.T) {
 	}
 }
 
-// newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route,
-// jadi hasil handler di belakangnya tidak penting.
-func newPolicyRouter(t *testing.T, tokens *token.Manager) *gin.Engine {
+// newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route
+// dan rate limit-nya, jadi hasil handler di belakangnya tidak penting.
+func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Limiter) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: &fakeAuthService{}, AccessTokens: tokens})
+	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: &fakeAuthService{}, AccessTokens: tokens, RateLimiter: limiter})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}

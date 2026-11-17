@@ -1,12 +1,14 @@
 package httphandler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"go.uber.org/zap"
 )
 
@@ -22,6 +24,8 @@ type Dependencies struct {
 	Auth            AuthService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
+	// RateLimiter menghitung jatah request setiap route. Wajib diisi; di production *ratelimit.Limiter.
+	RateLimiter middleware.Limiter
 	// TrustedProxies adalah IP atau CIDR reverse proxy yang boleh mengisi X-Forwarded-For.
 	// Kosong berarti IP klien selalu diambil dari koneksi, jadi tidak bisa dipalsukan lewat header.
 	TrustedProxies []string
@@ -32,6 +36,14 @@ type Dependencies struct {
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
 func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
+	// Tanpa limiter, route rate limit akan panic saat dipanggil. Ditolak sejak awal (fail fast).
+	if deps.RateLimiter == nil {
+		return nil, errors.New("rate limiter is required")
+	}
+	limit := func(rule ratelimit.Rule, subject middleware.Subject) gin.HandlerFunc {
+		return middleware.RateLimit(deps.RateLimiter, rule, subject)
+	}
+
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 
@@ -59,16 +71,22 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 
 	authHandler := &authHandler{auth: deps.Auth, secureCookies: deps.SecureCookies}
 	authRoutes := api.Group("/auth")
-	authRoutes.POST("/register", authHandler.register)
-	authRoutes.POST("/register/merchant", authHandler.registerMerchant)
-	authRoutes.POST("/login", authHandler.login)
-	authRoutes.POST("/refresh", authHandler.refresh)
+	authRoutes.POST("/register", limit(ruleRegisterIP, middleware.ByClientIP), authHandler.register)
+	authRoutes.POST("/register/merchant", limit(ruleRegisterIP, middleware.ByClientIP), authHandler.registerMerchant)
+	// IP dulu: request dari IP yang sudah diblokir tidak perlu membaca body untuk email.
+	authRoutes.POST("/login",
+		limit(ruleLoginIP, middleware.ByClientIP),
+		limit(ruleLoginEmail, middleware.ByEmail),
+		authHandler.login)
+	authRoutes.POST("/refresh", limit(ruleRefreshIP, middleware.ByClientIP), authHandler.refresh)
 
 	// Semua route di grup ini wajib login. Route khusus role tertentu dipasang di sub-grup
 	// dengan middleware.RequireRole, mis. protected.Group("/wallet", middleware.RequireRole(domain.RoleUser)).
-	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go).
+	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go), termasuk rate limit-nya.
+	// Rate limit dipasang per route setelah Auth dan RequireRole: request yang ditolak penjaga
+	// tidak menghabiskan jatah, dan ByUser butuh identitas dari Auth.
 	protected := api.Group("", middleware.Auth(deps.AccessTokens))
-	protected.GET("/me", authHandler.me)
+	protected.GET("/me", limit(ruleUserRead, middleware.ByUser), authHandler.me)
 
 	return router, nil
 }

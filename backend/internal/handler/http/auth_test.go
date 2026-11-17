@@ -152,7 +152,7 @@ func TestRegister(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{user: registered, err: tt.serviceErr}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -180,7 +180,7 @@ func TestRegister_PassesRawInputToService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	service := &fakeAuthService{}
-	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+	router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestRegister_LogsUnexpectedErrorWithoutPassword(t *testing.T) {
 
 	core, logs := observer.New(zapcore.DebugLevel)
 	service := &fakeAuthService{err: errors.New("database is down")}
-	router, err := NewRouter(zap.New(core), Dependencies{Auth: service})
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestRegisterMerchant(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{registration: registration, err: tt.serviceErr}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -345,7 +345,7 @@ func TestRegisterMerchant_PassesRawInputToService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	service := &fakeAuthService{}
-	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+	router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -366,7 +366,7 @@ func TestRegisterMerchant_LogsUnexpectedErrorWithoutPassword(t *testing.T) {
 
 	core, logs := observer.New(zapcore.DebugLevel)
 	service := &fakeAuthService{err: errors.New("database is down")}
-	router, err := NewRouter(zap.New(core), Dependencies{Auth: service})
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestLogin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{loginResult: result, err: tt.serviceErr}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -504,7 +504,7 @@ func TestLogin_RefreshTokenCookie(t *testing.T) {
 			service := &fakeAuthService{loginResult: auth.LoginResult{
 				RefreshToken: token.RefreshToken{Token: "pws_rt_refresh-value"},
 			}}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service, SecureCookies: secure})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service, SecureCookies: secure})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -545,7 +545,7 @@ func TestLogin_PassesRawInputToService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	service := &fakeAuthService{}
-	router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+	router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -564,7 +564,7 @@ func TestLogin_LogsUnexpectedErrorWithoutPassword(t *testing.T) {
 
 	core, logs := observer.New(zapcore.DebugLevel)
 	service := &fakeAuthService{err: errors.New("database is down")}
-	router, err := NewRouter(zap.New(core), Dependencies{Auth: service})
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -677,7 +677,7 @@ func TestRefresh(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{loginResult: result, err: tt.serviceErr}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -737,7 +737,7 @@ func TestRefresh_ClearedCookieMatchesLoginCookie(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
 			service := &fakeAuthService{err: auth.ErrInvalidRefreshToken}
-			router, err := NewRouter(zap.NewNop(), Dependencies{Auth: service, SecureCookies: secure})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service, SecureCookies: secure})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -781,7 +781,7 @@ func TestRefresh_Logging(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zapcore.DebugLevel)
 			service := &fakeAuthService{err: tt.serviceErr}
-			router, err := NewRouter(zap.New(core), Dependencies{Auth: service})
+			router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
