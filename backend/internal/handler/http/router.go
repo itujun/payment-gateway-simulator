@@ -89,7 +89,8 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 
 	// Semua route di grup ini wajib login. Route khusus role tertentu dipasang di sub-grup
 	// dengan middleware.RequireRole, mis. protected.Group("/wallet", middleware.RequireRole(domain.RoleUser)).
-	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go), termasuk rate limit-nya.
+	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go), termasuk rate limit-nya,
+	// dan dianotasi swag lalu make docs (api_docs_contract_test.go).
 	// Rate limit dipasang per route setelah Auth dan RequireRole: request yang ditolak penjaga
 	// tidak menghabiskan jatah, dan ByUser butuh identitas dari Auth.
 	protected := api.Group("", middleware.Auth(deps.AccessTokens))
