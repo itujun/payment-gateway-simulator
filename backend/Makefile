@@ -4,7 +4,7 @@
 MIGRATIONS_DIR := db/migrations
 MIGRATE := migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)"
 
-.PHONY: lint test docs migrate-up migrate-down migrate-version migrate-create
+.PHONY: lint test test-integration docs migrate-up migrate-down migrate-version migrate-create
 
 # Perintah yang sama dijalankan CI (.github/workflows/ci.yml).
 lint:
@@ -12,6 +12,12 @@ lint:
 
 test:
 	go test -race ./...
+
+# Unit test + integration test ke PostgreSQL asli (build tag integration). Butuh Docker menyala:
+# testcontainers-go menjalankan container postgres:18-alpine sendiri, tidak memakai DB di .env.
+# Timeout supaya test yang macet (mis. deadlock) gagal, bukan menggantung.
+test-integration:
+	go test -race -tags=integration -timeout 5m ./...
 
 # Dokumentasi API dari anotasi swag di handler. swag dikunci versinya lewat baris tool di go.mod.
 # swag fmt merapikan kolom anotasi; init menulis ulang internal/apidocs (jangan diedit manual).

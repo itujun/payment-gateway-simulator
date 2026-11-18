@@ -1,6 +1,11 @@
 # Config golangci-lint v2. Jalankan dari backend/: make lint
 version: "2"
 
+run:
+  # File integration test (//go:build integration) ikut diperiksa.
+  build-tags:
+    - integration
+
 linters:
   # standard: errcheck, govet, ineffassign, staticcheck, unused.
   default: standard
