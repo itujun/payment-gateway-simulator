@@ -33,6 +33,17 @@ type RefreshToken struct {
 	CreatedAt time.Time
 }
 
+type Transaction struct {
+	ID           uuid.UUID
+	WalletID     *uuid.UUID
+	MerchantID   *uuid.UUID
+	Type         string
+	Amount       pgtype.Numeric
+	BalanceAfter pgtype.Numeric
+	ReferenceID  uuid.UUID
+	CreatedAt    time.Time
+}
+
 type User struct {
 	ID           uuid.UUID
 	Email        string

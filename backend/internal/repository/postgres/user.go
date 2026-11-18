@@ -60,7 +60,7 @@ func (r *UserRepository) CreateUserWithWallet(ctx context.Context, email, passwo
 func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, passwordHash string, merchant domain.Merchant) (domain.User, domain.Merchant, error) {
 	var (
 		createdUser     sqlcgen.User
-		createdMerchant sqlcgen.CreateMerchantRow
+		createdMerchant domain.Merchant
 	)
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		queries := sqlcgen.New(tx)
@@ -75,13 +75,18 @@ func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, pass
 		}
 		createdUser = user
 
-		createdMerchant, err = queries.CreateMerchant(ctx, sqlcgen.CreateMerchantParams{
+		row, err := queries.CreateMerchant(ctx, sqlcgen.CreateMerchantParams{
 			UserID:                 user.ID,
 			BusinessName:           merchant.BusinessName,
 			APIKeyHash:             merchant.APIKeyHash,
 			APIKeyPrefix:           merchant.APIKeyPrefix,
 			WebhookSecretEncrypted: merchant.WebhookSecretEncrypted,
 		})
+		if err != nil {
+			return err
+		}
+		// Dikonversi di dalam transaction: bila saldo tidak bisa dibaca, pendaftaran ikut di-ROLLBACK.
+		createdMerchant, err = toDomainMerchant(row)
 		return err
 	})
 	if isUniqueViolation(err, constraintUsersEmail) {
@@ -90,7 +95,7 @@ func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, pass
 	if err != nil {
 		return domain.User{}, domain.Merchant{}, fmt.Errorf("create user with merchant: %w", err)
 	}
-	return toDomainUser(createdUser), toDomainMerchant(createdMerchant), nil
+	return toDomainUser(createdUser), createdMerchant, nil
 }
 
 // GetUserByEmail mencari satu user. pgx.ErrNoRows diterjemahkan ke error domain,
@@ -132,9 +137,13 @@ func toDomainUser(u sqlcgen.User) domain.User {
 	}
 }
 
-// toDomainMerchant menyalin hasil CreateMerchant ke entitas domain.
-// Balance dibiarkan 0 karena merchant baru belum pernah menerima pembayaran.
-func toDomainMerchant(m sqlcgen.CreateMerchantRow) domain.Merchant {
+// toDomainMerchant menyalin baris merchants ke entitas domain. Error hanya muncul bila
+// balance tidak bisa diubah ke Money tanpa kehilangan nilai.
+func toDomainMerchant(m sqlcgen.Merchant) (domain.Merchant, error) {
+	balance, err := moneyFromNumeric(m.Balance)
+	if err != nil {
+		return domain.Merchant{}, fmt.Errorf("merchant %s balance: %w", m.ID, err)
+	}
 	return domain.Merchant{
 		ID:                     m.ID,
 		UserID:                 m.UserID,
@@ -143,7 +152,8 @@ func toDomainMerchant(m sqlcgen.CreateMerchantRow) domain.Merchant {
 		APIKeyPrefix:           m.APIKeyPrefix,
 		WebhookSecretEncrypted: m.WebhookSecretEncrypted,
 		CallbackURL:            m.CallbackURL,
+		Balance:                balance,
 		CreatedAt:              m.CreatedAt.UTC(),
 		UpdatedAt:              m.UpdatedAt.UTC(),
-	}
+	}, nil
 }

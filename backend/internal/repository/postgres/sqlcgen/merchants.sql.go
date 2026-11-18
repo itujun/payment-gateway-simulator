@@ -7,7 +7,6 @@ package sqlcgen
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,7 +14,7 @@ import (
 const createMerchant = `-- name: CreateMerchant :one
 INSERT INTO merchants (user_id, business_name, api_key_hash, api_key_prefix, webhook_secret_encrypted)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, user_id, business_name, api_key_hash, api_key_prefix, webhook_secret_encrypted, callback_url, created_at, updated_at
+RETURNING id, user_id, business_name, api_key_hash, api_key_prefix, webhook_secret_encrypted, callback_url, balance, created_at, updated_at
 `
 
 type CreateMerchantParams struct {
@@ -26,20 +25,7 @@ type CreateMerchantParams struct {
 	WebhookSecretEncrypted string
 }
 
-type CreateMerchantRow struct {
-	ID                     uuid.UUID
-	UserID                 uuid.UUID
-	BusinessName           string
-	APIKeyHash             string
-	APIKeyPrefix           string
-	WebhookSecretEncrypted string
-	CallbackURL            *string
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-}
-
-// balance tidak di-RETURNING: merchant baru selalu 0, dan konversi NUMERIC ke Money baru dibuat di T1.8.
-func (q *Queries) CreateMerchant(ctx context.Context, arg CreateMerchantParams) (CreateMerchantRow, error) {
+func (q *Queries) CreateMerchant(ctx context.Context, arg CreateMerchantParams) (Merchant, error) {
 	row := q.db.QueryRow(ctx, createMerchant,
 		arg.UserID,
 		arg.BusinessName,
@@ -47,7 +33,7 @@ func (q *Queries) CreateMerchant(ctx context.Context, arg CreateMerchantParams) 
 		arg.APIKeyPrefix,
 		arg.WebhookSecretEncrypted,
 	)
-	var i CreateMerchantRow
+	var i Merchant
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -56,6 +42,7 @@ func (q *Queries) CreateMerchant(ctx context.Context, arg CreateMerchantParams) 
 		&i.APIKeyPrefix,
 		&i.WebhookSecretEncrypted,
 		&i.CallbackURL,
+		&i.Balance,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

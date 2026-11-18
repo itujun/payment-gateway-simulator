@@ -1,0 +1,63 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// TransactionType adalah jenis pergerakan saldo. Nilainya sama dengan CHECK di kolom transactions.type.
+type TransactionType string
+
+const (
+	TransactionTopup          TransactionType = "topup"           // top-up lewat Midtrans
+	TransactionTopupSimulated TransactionType = "topup_simulated" // top-up simulasi (feature flag)
+	TransactionTransferIn     TransactionType = "transfer_in"     // wallet penerima transfer P2P
+	TransactionTransferOut    TransactionType = "transfer_out"    // wallet pengirim transfer P2P
+	TransactionPaymentIn      TransactionType = "payment_in"      // merchant menerima pembayaran invoice
+	TransactionPaymentOut     TransactionType = "payment_out"     // wallet user membayar invoice
+	TransactionRefundIn       TransactionType = "refund_in"       // wallet user menerima refund
+	TransactionRefundOut      TransactionType = "refund_out"      // merchant mengembalikan dana
+)
+
+// Valid melaporkan apakah t salah satu jenis transaksi yang dikenal.
+func (t TransactionType) Valid() bool {
+	switch t {
+	case TransactionTopup, TransactionTopupSimulated,
+		TransactionTransferIn, TransactionTransferOut,
+		TransactionPaymentIn, TransactionPaymentOut,
+		TransactionRefundIn, TransactionRefundOut:
+		return true
+	}
+	return false
+}
+
+// IsCredit melaporkan apakah t menambah saldo pemiliknya. Selain itu t mengurangi saldo.
+// Amount selalu positif, jadi arah pergerakan hanya bisa dibaca dari jenisnya.
+func (t TransactionType) IsCredit() bool {
+	switch t {
+	case TransactionTopup, TransactionTopupSimulated,
+		TransactionTransferIn, TransactionPaymentIn, TransactionRefundIn:
+		return true
+	}
+	return false
+}
+
+// Transaction adalah satu baris ledger: catatan permanen satu pergerakan saldo.
+// Baris tidak pernah diubah atau dihapus; koreksi dicatat sebagai baris baru.
+type Transaction struct {
+	ID uuid.UUID
+	// Tepat satu dari WalletID dan MerchantID terisi (constraint chk_exactly_one_owner).
+	WalletID   *uuid.UUID
+	MerchantID *uuid.UUID
+	Type       TransactionType
+	// Amount selalu positif; arahnya ditentukan Type.
+	Amount Money
+	// BalanceAfter adalah saldo pemilik tepat setelah baris ini, jadi audit tidak perlu
+	// menjumlah ulang seluruh riwayat.
+	BalanceAfter Money
+	// ReferenceID mengaitkan baris-baris dari satu event (mis. dua sisi transfer).
+	// Satu event tidak bisa tercatat dua kali dengan jenis yang sama (UNIQUE (reference_id, type)).
+	ReferenceID uuid.UUID
+	CreatedAt   time.Time
+}

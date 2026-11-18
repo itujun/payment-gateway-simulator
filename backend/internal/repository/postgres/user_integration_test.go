@@ -151,6 +151,9 @@ func TestCreateUserWithMerchant(t *testing.T) {
 	}
 	assertUTC(t, user.CreatedAt, merchant.CreatedAt, merchant.UpdatedAt)
 
+	if merchant.Balance != 0 {
+		t.Errorf("merchant.Balance = %d, want 0", merchant.Balance)
+	}
 	if got := queryString(t, pool, "SELECT balance::text FROM merchants WHERE id = $1", merchant.ID); got != "0.00" {
 		t.Errorf("merchant balance = %q, want 0.00", got)
 	}
