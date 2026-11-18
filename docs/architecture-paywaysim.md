@@ -54,6 +54,7 @@ backend/
 │   ├── logger/                # setup zap + logger per request lewat context
 │   ├── password/              # hash & verifikasi password Argon2id (format PHC)
 │   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
+│   ├── testdb/                # PostgreSQL asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
 │   ├── usecase/                # business logic: auth/, wallet/, payment/, refund/, webhook/
 │   ├── repository/

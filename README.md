@@ -91,6 +91,7 @@ Backend (from `backend/`):
 | Command | Purpose |
 |---|---|
 | `make test` | Unit tests with the race detector, same as CI |
+| `make test-integration` | Unit tests plus integration tests against a real PostgreSQL started by testcontainers-go (needs Docker running), same as CI |
 | `make lint` | golangci-lint, same as CI |
 | `make docs` | Regenerate the API docs (OpenAPI 2.0) in `internal/apidocs` from the swag annotations; CI fails if they are stale |
 | `make migrate-up` | Apply all pending migrations (`n=2` for only two) |

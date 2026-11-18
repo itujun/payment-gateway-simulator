@@ -56,6 +56,18 @@ jobs:
       - run: go mod tidy -diff
       - run: make test
 
+  # Test repository ke PostgreSQL asli lewat testcontainers-go; Docker sudah ada di runner ubuntu.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: make test-integration
+
   migrations:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -113,7 +125,7 @@ jobs:
       - run: npm run build
 
   build:
-    needs: [lint, test, migrations]
+    needs: [lint, test, integration, migrations]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

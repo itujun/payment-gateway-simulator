@@ -91,6 +91,7 @@ Backend (dari `backend/`):
 | Perintah | Fungsi |
 |---|---|
 | `make test` | Unit test dengan race detector, sama dengan CI |
+| `make test-integration` | Unit test ditambah integration test ke PostgreSQL asli yang dinyalakan testcontainers-go (Docker harus menyala), sama dengan CI |
 | `make lint` | golangci-lint, sama dengan CI |
 | `make docs` | Generate ulang dokumentasi API (OpenAPI 2.0) di `internal/apidocs` dari anotasi swag; CI gagal bila belum diperbarui |
 | `make migrate-up` | Pasang semua migration yang belum jalan (`n=2` untuk dua saja) |
