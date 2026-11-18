@@ -173,13 +173,15 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 | id | UUID PK | |
 | wallet_id | UUID FK → wallets, nullable | |
 | merchant_id | UUID FK → merchants, nullable | |
-| payment_request_id | UUID FK → payment_requests, nullable | terisi untuk payment/refund |
+| payment_request_id | UUID FK → payment_requests, nullable | terisi untuk payment/refund; ditambah lewat `ALTER TABLE` di migration Fase 2 bersama `payment_requests` (000007 dibuat tanpa kolom ini) |
 | type | TEXT NOT NULL | topup / topup_simulated / transfer_in / transfer_out / payment_in / payment_out / refund_in / refund_out |
 | amount | NUMERIC(19,2) NOT NULL | selalu positif — arah ditentukan `type` |
-| balance_after | NUMERIC(19,2) NOT NULL | snapshot saldo setelah entry ini, memudahkan audit tanpa replay penuh |
+| balance_after | NUMERIC(19,2) NOT NULL | snapshot saldo setelah entry ini, memudahkan audit tanpa replay penuh; CHECK (balance_after >= 0) |
 | reference_id | UUID NOT NULL | mengaitkan baris-baris dari satu event yang sama (mis. dua sisi transfer); `UNIQUE (reference_id, type)` menjadi backstop idempotency |
 
 *Constraint penting:* `CHECK ((wallet_id IS NOT NULL AND merchant_id IS NULL) OR (wallet_id IS NULL AND merchant_id IS NOT NULL))` — tepat satu pemilik per baris ("exclusive arc"), supaya satu tabel ini bisa jadi sumber tunggal untuk "semua transaksi" di admin panel (US5.1) tanpa perlu UNION dua tabel berbeda.
+
+*Append-only:* trigger `trg_transactions_append_only` (level statement) menolak setiap `UPDATE`, `DELETE`, dan `TRUNCATE`, termasuk dari pemilik tabel. Koreksi dicatat sebagai baris baru. Aplikasi Go membaca `NUMERIC(19,2)` lewat `moneyFromNumeric` di repository: nilai yang tidak muat di `int64` sen (NUMERIC(19,2) menampung sampai ±10^19 sen) dikembalikan sebagai error, bukan dipotong.
 
 **`refunds`**
 
@@ -298,13 +300,14 @@ CREATE TABLE transactions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     wallet_id UUID REFERENCES wallets(id),
     merchant_id UUID REFERENCES merchants(id),
+    -- Ditambah lewat ALTER TABLE di migration Fase 2, setelah payment_requests ada.
     payment_request_id UUID REFERENCES payment_requests(id),
     type TEXT NOT NULL CHECK (type IN (
         'topup', 'topup_simulated', 'transfer_in', 'transfer_out',
         'payment_in', 'payment_out', 'refund_in', 'refund_out'
     )),
     amount NUMERIC(19,2) NOT NULL CHECK (amount > 0),
-    balance_after NUMERIC(19,2) NOT NULL,
+    balance_after NUMERIC(19,2) NOT NULL CHECK (balance_after >= 0),
     reference_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT chk_exactly_one_owner CHECK (
@@ -315,6 +318,16 @@ CREATE TABLE transactions (
 );
 CREATE INDEX idx_transactions_wallet_id ON transactions(wallet_id, created_at DESC);
 CREATE INDEX idx_transactions_merchant_id ON transactions(merchant_id, created_at DESC);
+
+CREATE FUNCTION reject_transactions_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'transactions is append-only: % is not allowed', TG_OP;
+END;
+$$;
+CREATE TRIGGER trg_transactions_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON transactions
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_transactions_change();
 
 CREATE TABLE refunds (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -407,7 +420,7 @@ Alur:
 
 ## 7. Urutan Migrasi
 
-Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-6 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
+Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-7 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
 
 1. `000001_create_users`
 2. `000002_create_wallets`
@@ -415,9 +428,9 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-6 su
 4. `000004_enforce_lowercase_email` (T1.1)
 5. `000005_make_merchant_callback_url_optional` (T1.1)
 6. `000006_create_refresh_tokens` (T1.3a)
-7. `create_topups`
-8. `create_payment_requests`
-9. `create_transactions`
+7. `000007_create_transactions` (T1.8, tanpa `payment_request_id`)
+8. `create_topups`
+9. `create_payment_requests` (sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id`)
 10. `create_refunds`
 11. `create_webhook_logs`
 
