@@ -13,6 +13,12 @@ UPDATE refresh_tokens
 SET revoked = true
 WHERE id = $1 AND NOT revoked;
 
+-- name: RevokeRefreshTokenByHash :exec
+-- Logout: mencabut satu sesi. Token yang tidak dikenal atau sudah dicabut tidak mengubah apa pun.
+UPDATE refresh_tokens
+SET revoked = true
+WHERE token_hash = $1 AND NOT revoked;
+
 -- name: RevokeUserRefreshTokens :exec
 -- Mencabut semua sesi milik satu user (memakai indeks user_id).
 UPDATE refresh_tokens

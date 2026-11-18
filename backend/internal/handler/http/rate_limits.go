@@ -19,6 +19,9 @@ var (
 	ruleLoginEmail = ratelimit.Rule{Name: "login-email", Limit: 5, Period: 15 * time.Minute}
 	// Refresh dipanggil frontend setiap access token habis (15 menit), jadi jatahnya longgar.
 	ruleRefreshIP = ratelimit.Rule{Name: "refresh-ip", Limit: 20, Period: time.Minute}
+	// Logout jarang dipanggil, tapi menulis ke database dan tidak butuh login, jadi dihitung per IP.
+	// Rule sendiri, supaya jatah refresh yang habis tidak menghalangi logout.
+	ruleLogoutIP = ratelimit.Rule{Name: "logout-ip", Limit: 20, Period: time.Minute}
 	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
 )

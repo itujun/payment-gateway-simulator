@@ -19,4 +19,8 @@ type RefreshTokenRepository interface {
 	//   - ErrRefreshTokenReused: token sudah pernah dicabut; semua token milik user ikut dicabut.
 	//   - ErrUserInactive: akun nonaktif; token lama dicabut, pengganti tidak disimpan.
 	RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time) (User, error)
+
+	// RevokeRefreshToken mencabut satu refresh token (logout). Token yang tidak dikenal, kedaluwarsa,
+	// atau sudah dicabut bukan error: hasil akhirnya sama, token itu tidak bisa dipakai lagi.
+	RevokeRefreshToken(ctx context.Context, tokenHash string) error
 }

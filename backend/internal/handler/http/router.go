@@ -86,6 +86,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		limit(ruleLoginEmail, middleware.ByEmail),
 		authHandler.login)
 	authRoutes.POST("/refresh", limit(ruleRefreshIP, middleware.ByClientIP), authHandler.refresh)
+	// Logout tidak memakai Auth: cukup cookie refresh token, supaya user yang access token-nya
+	// sudah habis tetap bisa logout.
+	authRoutes.POST("/logout", limit(ruleLogoutIP, middleware.ByClientIP), authHandler.logout)
 
 	// Semua route di grup ini wajib login. Route khusus role tertentu dipasang di sub-grup
 	// dengan middleware.RequireRole, mis. protected.Group("/wallet", middleware.RequireRole(domain.RoleUser)).

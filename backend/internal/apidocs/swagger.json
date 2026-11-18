@@ -90,6 +90,47 @@
                 }
             }
         },
+        "/auth/logout": {
+            "post": {
+                "description": "Revokes the refresh token in the refresh_token cookie and deletes the cookie. Other sessions\nof the account stay active. Succeeds even without a cookie or with a token that is no longer valid.\nThe access token stays valid until it expires (at most 15 minutes), so the client must discard it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Log out",
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "headers": {
+                            "Set-Cookie": {
+                                "type": "string",
+                                "description": "refresh_token=; Path=/api/v1/auth; Max-Age=0; HttpOnly; SameSite=Strict"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/refresh": {
             "post": {
                 "description": "Exchanges the refresh_token cookie for a new access token and a new refresh token cookie.\nEach refresh token works once; reusing an old one logs out every session of that account.",

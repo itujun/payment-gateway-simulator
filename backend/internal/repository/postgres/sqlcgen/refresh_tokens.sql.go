@@ -63,6 +63,18 @@ func (q *Queries) RevokeRefreshToken(ctx context.Context, id uuid.UUID) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const revokeRefreshTokenByHash = `-- name: RevokeRefreshTokenByHash :exec
+UPDATE refresh_tokens
+SET revoked = true
+WHERE token_hash = $1 AND NOT revoked
+`
+
+// Logout: mencabut satu sesi. Token yang tidak dikenal atau sudah dicabut tidak mengubah apa pun.
+func (q *Queries) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error {
+	_, err := q.db.Exec(ctx, revokeRefreshTokenByHash, tokenHash)
+	return err
+}
+
 const revokeUserRefreshTokens = `-- name: RevokeUserRefreshTokens :exec
 UPDATE refresh_tokens
 SET revoked = true

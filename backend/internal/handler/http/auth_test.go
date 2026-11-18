@@ -58,6 +58,12 @@ func (f *fakeAuthService) Refresh(_ context.Context, refreshToken string) (auth.
 	return f.loginResult, f.err
 }
 
+func (f *fakeAuthService) Logout(_ context.Context, refreshToken string) error {
+	f.calls++
+	f.gotRefreshToken = refreshToken
+	return f.err
+}
+
 func (f *fakeAuthService) CurrentUser(_ context.Context, userID uuid.UUID) (domain.User, error) {
 	f.calls++
 	f.gotUserID = userID
@@ -731,34 +737,46 @@ func TestRefresh(t *testing.T) {
 }
 
 // Browser hanya menghapus cookie bila Name dan Path sama dengan saat disimpan.
-func TestRefresh_ClearedCookieMatchesLoginCookie(t *testing.T) {
+// Diuji di setiap route yang menghapus cookie.
+func TestClearedRefreshCookieMatchesLoginCookie(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	for _, secure := range []bool{false, true} {
-		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
-			service := &fakeAuthService{err: auth.ErrInvalidRefreshToken}
-			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service, SecureCookies: secure})
-			if err != nil {
-				t.Fatalf("NewRouter: %v", err)
-			}
+	routes := []struct {
+		name       string
+		path       string
+		serviceErr error
+	}{
+		{name: "refresh", path: "/api/v1/auth/refresh", serviceErr: auth.ErrInvalidRefreshToken},
+		{name: "logout", path: "/api/v1/auth/logout"},
+	}
 
-			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
-			request.AddCookie(&http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"})
-			router.ServeHTTP(recorder, request)
+	for _, route := range routes {
+		for _, secure := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s secure=%v", route.name, secure), func(t *testing.T) {
+				service := &fakeAuthService{err: route.serviceErr}
+				router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service, SecureCookies: secure})
+				if err != nil {
+					t.Fatalf("NewRouter: %v", err)
+				}
 
-			cookies := recorder.Result().Cookies()
-			if len(cookies) != 1 {
-				t.Fatalf("got %d cookies, want 1", len(cookies))
-			}
-			got := cookies[0]
-			if got.Name != "refresh_token" || got.Path != "/api/v1/auth" {
-				t.Errorf("cookie = %s (Path %q), want refresh_token (Path %q)", got.Name, got.Path, "/api/v1/auth")
-			}
-			if !got.HttpOnly || got.SameSite != http.SameSiteStrictMode || got.Secure != secure {
-				t.Errorf("HttpOnly=%v SameSite=%v Secure=%v, want true Strict %v", got.HttpOnly, got.SameSite, got.Secure, secure)
-			}
-		})
+				recorder := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodPost, route.path, nil)
+				request.AddCookie(&http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"})
+				router.ServeHTTP(recorder, request)
+
+				cookies := recorder.Result().Cookies()
+				if len(cookies) != 1 {
+					t.Fatalf("got %d cookies, want 1", len(cookies))
+				}
+				got := cookies[0]
+				if got.Name != "refresh_token" || got.Path != "/api/v1/auth" {
+					t.Errorf("cookie = %s (Path %q), want refresh_token (Path %q)", got.Name, got.Path, "/api/v1/auth")
+				}
+				if !got.HttpOnly || got.SameSite != http.SameSiteStrictMode || got.Secure != secure {
+					t.Errorf("HttpOnly=%v SameSite=%v Secure=%v, want true Strict %v", got.HttpOnly, got.SameSite, got.Secure, secure)
+				}
+			})
+		}
 	}
 }
 
@@ -806,5 +824,115 @@ func TestRefresh_Logging(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLogout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name        string
+		cookie      *http.Cookie
+		serviceErr  error
+		wantStatus  int
+		wantBody    string
+		wantCalled  bool
+		wantCleared bool
+	}{
+		{
+			name:        "ok",
+			cookie:      &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			wantStatus:  http.StatusNoContent,
+			wantCalled:  true,
+			wantCleared: true,
+		},
+		{
+			// Tidak ada sesi yang perlu dicabut, tapi hasilnya tetap sama: user sudah logout.
+			name:        "no cookie",
+			wantStatus:  http.StatusNoContent,
+			wantCleared: true,
+		},
+		{
+			name:        "empty cookie",
+			cookie:      &http.Cookie{Name: "refresh_token", Value: ""},
+			wantStatus:  http.StatusNoContent,
+			wantCleared: true,
+		},
+		{
+			// Cookie dibiarkan, karena token masih berlaku di database dan user perlu bisa mencoba lagi.
+			name:       "unexpected error keeps the cookie",
+			cookie:     &http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"},
+			serviceErr: errors.New("connection refused to 10.0.0.5"),
+			wantStatus: http.StatusInternalServerError,
+			wantBody:   `{"error":{"code":"INTERNAL_ERROR","message":"Terjadi kesalahan pada server"}}`,
+			wantCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := &fakeAuthService{err: tt.serviceErr}
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
+			if err != nil {
+				t.Fatalf("NewRouter: %v", err)
+			}
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+			if tt.cookie != nil {
+				request.AddCookie(tt.cookie)
+			}
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			}
+			if got := recorder.Body.String(); got != tt.wantBody {
+				t.Errorf("body = %s, want %s", got, tt.wantBody)
+			}
+			if called := service.calls > 0; called != tt.wantCalled {
+				t.Errorf("service called = %v, want %v", called, tt.wantCalled)
+			}
+			if tt.wantCalled && service.gotRefreshToken != "pws_rt_old-value" {
+				t.Errorf("service got refresh token %q, want the cookie value", service.gotRefreshToken)
+			}
+
+			cookies := recorder.Result().Cookies()
+			if tt.wantCleared {
+				// Go membaca header Max-Age=0 sebagai MaxAge -1.
+				if len(cookies) != 1 || cookies[0].Value != "" || cookies[0].MaxAge >= 0 {
+					t.Errorf("cookies = %v, want one deleted refresh_token", cookies)
+				}
+			} else if len(cookies) != 0 {
+				t.Errorf("cookies = %v, want none", cookies)
+			}
+		})
+	}
+}
+
+func TestLogout_LogsUnexpectedErrorWithoutToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	service := &fakeAuthService{err: errors.New("database is down")}
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Auth: service})
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	request.AddCookie(&http.Cookie{Name: "refresh_token", Value: "pws_rt_old-value"})
+	router.ServeHTTP(httptest.NewRecorder(), request)
+
+	failures := logs.FilterMessage("logout failed").All()
+	if len(failures) != 1 || failures[0].Level != zapcore.ErrorLevel {
+		t.Fatalf("got %d %q logs, want 1 at error level", len(failures), "logout failed")
+	}
+	for _, entry := range logs.All() {
+		for key, value := range entry.ContextMap() {
+			if s, ok := value.(string); ok && strings.Contains(s, "pws_rt_old-value") {
+				t.Errorf("log %q field %q contains the refresh token", entry.Message, key)
+			}
+		}
 	}
 }

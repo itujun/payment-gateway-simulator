@@ -22,6 +22,7 @@ type AuthService interface {
 	RegisterMerchant(ctx context.Context, email, password, businessName string) (auth.MerchantRegistration, error)
 	Login(ctx context.Context, email, password string) (auth.LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (auth.LoginResult, error)
+	Logout(ctx context.Context, refreshToken string) error
 	CurrentUser(ctx context.Context, userID uuid.UUID) (domain.User, error)
 }
 
@@ -267,6 +268,35 @@ func (h *authHandler) refresh(c *gin.Context) {
 	}
 
 	h.writeTokens(c, result)
+}
+
+// logout menangani POST /api/v1/auth/logout: refresh token di cookie dicabut, lalu cookie dihapus.
+// Tanpa cookie pun tetap 204, karena hasil yang diminta (sesi ini berakhir) sudah tercapai.
+//
+//	@Summary		Log out
+//	@Description	Revokes the refresh token in the refresh_token cookie and deletes the cookie. Other sessions
+//	@Description	of the account stay active. Succeeds even without a cookie or with a token that is no longer valid.
+//	@Description	The access token stays valid until it expires (at most 15 minutes), so the client must discard it.
+//	@Tags			auth
+//	@Produce		json
+//	@Success		204
+//	@Header			204	{string}	Set-Cookie			"refresh_token=; Path=/api/v1/auth; Max-Age=0; HttpOnly; SameSite=Strict"
+//	@Failure		429	{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429	{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500	{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/auth/logout [post]
+func (h *authHandler) logout(c *gin.Context) {
+	if refreshToken, err := c.Cookie(refreshTokenCookieName); err == nil && refreshToken != "" {
+		if err := h.auth.Logout(c.Request.Context(), refreshToken); err != nil {
+			// Cookie dibiarkan: token masih berlaku di database, jadi user perlu bisa mencoba logout lagi.
+			logger.FromContext(c.Request.Context()).Error("logout failed", zap.Error(err))
+			writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+
+	h.clearRefreshTokenCookie(c)
+	c.Status(http.StatusNoContent)
 }
 
 // writeTokens menulis response sukses login dan refresh: refresh token ke cookie,

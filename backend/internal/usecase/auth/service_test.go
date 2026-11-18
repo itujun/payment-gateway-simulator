@@ -96,6 +96,12 @@ func (f *fakeRefreshTokenRepository) RotateRefreshToken(_ context.Context, oldHa
 	return f.owner, nil
 }
 
+func (f *fakeRefreshTokenRepository) RevokeRefreshToken(_ context.Context, tokenHash string) error {
+	f.calls++
+	f.tokenHash = tokenHash
+	return f.err
+}
+
 // fakeHasher meniru Argon2id tanpa biaya: hash dari "x" adalah "hashed:x".
 type fakeHasher struct {
 	hashCalls int

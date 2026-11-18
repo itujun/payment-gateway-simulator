@@ -36,6 +36,15 @@ func (r *RefreshTokenRepository) CreateRefreshToken(ctx context.Context, userID 
 	return nil
 }
 
+// RevokeRefreshToken mencabut satu token lewat hash-nya. Cukup satu UPDATE tanpa transaction
+// dan tanpa lock user: hanya satu baris yang dikunci, jadi tidak bisa membentuk deadlock dengan rotation.
+func (r *RefreshTokenRepository) RevokeRefreshToken(ctx context.Context, tokenHash string) error {
+	if err := sqlcgen.New(r.pool).RevokeRefreshTokenByHash(ctx, tokenHash); err != nil {
+		return fmt.Errorf("revoke refresh token: %w", err)
+	}
+	return nil
+}
+
 // RotateRefreshToken menukar token lama dengan token baru dalam satu transaction.
 // Baris user dikunci lebih dulu, jadi semua rotation milik satu user berjalan bergiliran.
 // Tanpa lock ini, pencabutan semua token (saat pemakaian ulang) bisa melewatkan token baru
