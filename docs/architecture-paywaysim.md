@@ -54,13 +54,15 @@ backend/
 │   ├── logger/                # setup zap + logger per request lewat context
 │   ├── password/              # hash & verifikasi password Argon2id (format PHC)
 │   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
+│   ├── idempotency/           # catatan Idempotency-Key di Redis (skrip Lua), request hash, reference_id UUIDv5
 │   ├── testdb/                # PostgreSQL asli untuk integration test (testcontainers-go, build tag integration)
+│   ├── testredis/             # Redis asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
 │   ├── usecase/                # business logic: auth/, wallet/, payment/, refund/, webhook/
 │   ├── repository/
 │   │   ├── postgres/           # implementasi interface domain (pakai sqlc-generated code)
 │   │   │   └── sqlcgen/        # kode hasil sqlc generate (jangan diedit manual)
-│   │   └── redis/              # idempotency store, cache
+│   │   └── redis/              # client Redis bersama (dipakai ratelimit dan idempotency)
 │   ├── handler/http/            # Gin handler + request/response DTO
 │   ├── middleware/               # auth, RBAC, idempotency, rate limit, request-id/logging
 │   ├── worker/                    # webhook delivery pool, invoice-expiry ticker

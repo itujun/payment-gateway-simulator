@@ -404,7 +404,7 @@ Constraint `balance >= 0` di level database (Bagian 4) adalah lapisan pertahanan
 
 ```
 Key:   idempotency:{user_id}:{endpoint}:{idempotency_key}
-Value: hash Redis { status: "processing" | "completed", request_hash, response_code, response_body }
+Value: hash Redis { status: "processing" | "completed", request_hash, lease (hanya saat processing), response_code, content_type, response_body }
 TTL:   processing ±60 detik, completed 24 jam
 ```
 
@@ -415,7 +415,7 @@ Alur:
    - `request_hash` berbeda → `422 IDEMPOTENCY_KEY_REUSED`.
    - status `processing` → `409 IDEMPOTENCY_IN_PROGRESS`.
    - status `completed` → kembalikan response tersimpan, tanpa proses ulang.
-4. Kalau key berhasil dibuat → proses request, lalu simpan hasil deterministik (2xx, 422) sebagai `completed`. Hasil lain menghapus key supaya client bisa retry.
+4. Kalau key berhasil dibuat → proses request, lalu simpan hasil deterministik (2xx, 422) sebagai `completed`. Hasil lain menghapus key supaya client bisa retry. Menyimpan dan menghapus hanya berhasil bila `lease` (kode acak yang dibuat saat key dicatat) cocok, jadi request lambat yang catatannya sudah kedaluwarsa tidak bisa menimpa atau menghapus catatan milik retry yang sedang berjalan.
 5. Backstop: `reference_id = UUIDv5(user_id + endpoint + key)` dicek di dalam DB transaction dan ditegakkan `UNIQUE (reference_id, type)`, untuk kasus Redis kehilangan key.
 
 ## 7. Urutan Migrasi
