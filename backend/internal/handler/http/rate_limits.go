@@ -23,5 +23,6 @@ var (
 	// Rule sendiri, supaya jatah refresh yang habis tidak menghalangi logout.
 	ruleLogoutIP = ratelimit.Rule{Name: "logout-ip", Limit: 20, Period: time.Minute}
 	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
+	// /me dan /wallet berbagi jatah ini: keduanya dipanggil bersamaan saat halaman dibuka.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
 )

@@ -440,6 +440,61 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/wallet": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the wallet of the user who owns the access token, read fresh from the database.\nAmounts are decimal strings with two digits, e.g. \"150000.50\".",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Wallet balance",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Wallet"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -640,6 +695,31 @@ const docTemplate = `{
                         "merchant",
                         "admin"
                     ]
+                }
+            }
+        },
+        "Wallet": {
+            "type": "object",
+            "required": [
+                "balance",
+                "currency",
+                "id"
+            ],
+            "properties": {
+                "balance": {
+                    "type": "string",
+                    "example": "150000.50"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         }

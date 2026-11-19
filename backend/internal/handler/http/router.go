@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
@@ -22,6 +23,7 @@ const maxBodyBytes = 1 << 20
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
+	Wallet          WalletService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
 	// RateLimiter menghitung jatah request setiap route. Wajib diisi; di production *ratelimit.Limiter.
@@ -91,13 +93,18 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	authRoutes.POST("/logout", limit(ruleLogoutIP, middleware.ByClientIP), authHandler.logout)
 
 	// Semua route di grup ini wajib login. Route khusus role tertentu dipasang di sub-grup
-	// dengan middleware.RequireRole, mis. protected.Group("/wallet", middleware.RequireRole(domain.RoleUser)).
+	// dengan middleware.RequireRole, seperti /wallet di bawah.
 	// Setiap route baru wajib dicatat di routePolicy (rbac_test.go), termasuk rate limit-nya,
 	// dan dianotasi swag lalu make docs (api_docs_contract_test.go).
 	// Rate limit dipasang per route setelah Auth dan RequireRole: request yang ditolak penjaga
 	// tidak menghabiskan jatah, dan ByUser butuh identitas dari Auth.
 	protected := api.Group("", middleware.Auth(deps.AccessTokens))
 	protected.GET("/me", limit(ruleUserRead, middleware.ByUser), authHandler.me)
+
+	// Hanya role user yang punya wallet; saldo merchant ada di dashboard merchant (Fase 2).
+	walletHandler := &walletHandler{wallets: deps.Wallet}
+	walletRoutes := protected.Group("/wallet", middleware.RequireRole(domain.RoleUser))
+	walletRoutes.GET("", limit(ruleUserRead, middleware.ByUser), walletHandler.get)
 
 	return router, nil
 }

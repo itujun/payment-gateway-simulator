@@ -57,6 +57,7 @@ var routePolicy = map[string]policy{
 	"POST /api/v1/auth/refresh":           {limits: limited("refresh-ip")},
 	"POST /api/v1/auth/logout":            {limits: limited("logout-ip")},
 	"GET /api/v1/me":                      {roles: allRoles, limits: limited("user-read")},
+	"GET /api/v1/wallet":                  {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
 	"GET /api/docs/*any":                  {limits: exemptLimit("halaman dokumentasi statis, hanya ada bila ENABLE_API_DOCS=true")},
 }
 
@@ -192,6 +193,7 @@ func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Lim
 	gin.SetMode(gin.TestMode)
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:          &fakeAuthService{},
+		Wallet:        &fakeWalletService{},
 		AccessTokens:  tokens,
 		RateLimiter:   limiter,
 		EnableAPIDocs: true,

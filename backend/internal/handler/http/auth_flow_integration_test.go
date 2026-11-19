@@ -17,6 +17,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 )
@@ -166,7 +167,7 @@ func TestAuthFlow_Merchant(t *testing.T) {
 	}
 }
 
-// authFlow merakit lapisan yang sama dengan main.go di atas database testdb. Hanya rate limiter
+// authFlow merakit lapisan yang sama dengan main.go (auth dan wallet) di atas database testdb. Hanya rate limiter
 // yang diganti allowAll: Redis tidak diuji di sini, dan jatah per IP akan habis di tengah alur.
 type authFlow struct {
 	t      *testing.T
@@ -195,6 +196,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	)
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:         service,
+		Wallet:       wallet.NewService(postgres.NewWalletRepository(pool)),
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},
 	})

@@ -23,6 +23,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"go.uber.org/zap"
 )
 
@@ -105,6 +106,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 		},
 		Auth:           authService,
+		Wallet:         wallet.NewService(postgres.NewWalletRepository(pool)),
 		AccessTokens:   tokens,
 		RateLimiter:    ratelimit.NewLimiter(redisClient),
 		TrustedProxies: cfg.TrustedProxies,
