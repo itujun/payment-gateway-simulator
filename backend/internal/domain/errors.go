@@ -11,6 +11,9 @@ var ErrUserNotFound = errors.New("user not found")
 // ErrUserInactive berarti akun sudah dinonaktifkan.
 var ErrUserInactive = errors.New("user inactive")
 
+// ErrWalletNotFound berarti tidak ada wallet milik akun tersebut.
+var ErrWalletNotFound = errors.New("wallet not found")
+
 // ErrRefreshTokenNotFound berarti refresh token tidak dikenal atau sudah kedaluwarsa.
 var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 

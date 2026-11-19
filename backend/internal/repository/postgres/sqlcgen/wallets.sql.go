@@ -20,3 +20,31 @@ func (q *Queries) CreateWallet(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, createWallet, userID)
 	return err
 }
+
+const getWalletByUserID = `-- name: GetWalletByUserID :one
+SELECT w.id, w.user_id, w.balance, w.created_at, w.updated_at, u.is_active
+FROM wallets AS w
+JOIN users AS u ON u.id = w.user_id
+WHERE w.user_id = $1
+`
+
+type GetWalletByUserIDRow struct {
+	Wallet   Wallet
+	IsActive bool
+}
+
+// Status akun ikut dibaca dalam query yang sama, supaya akun nonaktif bisa ditolak tanpa query kedua.
+// Tanpa lock: hanya membaca. Saldo yang tampil adalah nilai terakhir yang sudah di-COMMIT.
+func (q *Queries) GetWalletByUserID(ctx context.Context, userID uuid.UUID) (GetWalletByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, getWalletByUserID, userID)
+	var i GetWalletByUserIDRow
+	err := row.Scan(
+		&i.Wallet.ID,
+		&i.Wallet.UserID,
+		&i.Wallet.Balance,
+		&i.Wallet.CreatedAt,
+		&i.Wallet.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
