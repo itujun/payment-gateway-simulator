@@ -7,7 +7,7 @@ import (
 
 // Kode error handler. Kode yang juga ditulis middleware ada di package apierror.
 const (
-	codeInvalidRequest      = "INVALID_REQUEST"
+	codeInvalidRequest      = apierror.CodeInvalidRequest
 	codeValidationError     = "VALIDATION_ERROR"
 	codeNotFound            = "NOT_FOUND"
 	codeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
@@ -18,7 +18,7 @@ const (
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge
 	codeInternalError       = apierror.CodeInternalError
-	codeServiceUnavailable  = "SERVICE_UNAVAILABLE"
+	codeServiceUnavailable  = apierror.CodeServiceUnavailable
 )
 
 const (

@@ -7,11 +7,22 @@ import "github.com/gin-gonic/gin"
 // Kode error yang ditulis lebih dari satu package. Kode milik satu handler saja
 // tetap tinggal di package handler.
 const (
-	CodeUnauthorized    = "UNAUTHORIZED"
-	CodeForbidden       = "FORBIDDEN"
-	CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
-	CodeRateLimited     = "RATE_LIMITED"
-	CodeInternalError   = "INTERNAL_ERROR"
+	CodeInvalidRequest     = "INVALID_REQUEST"
+	CodeUnauthorized       = "UNAUTHORIZED"
+	CodeForbidden          = "FORBIDDEN"
+	CodePayloadTooLarge    = "PAYLOAD_TOO_LARGE"
+	CodeRateLimited        = "RATE_LIMITED"
+	CodeInternalError      = "INTERNAL_ERROR"
+	CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
+)
+
+// Kode error middleware Idempotency. Ditaruh di sini supaya dokumentasi dan test route
+// di package handler memakai nilai yang sama.
+const (
+	CodeIdempotencyKeyRequired = "IDEMPOTENCY_KEY_REQUIRED"
+	CodeInvalidIdempotencyKey  = "INVALID_IDEMPOTENCY_KEY"
+	CodeIdempotencyKeyReused   = "IDEMPOTENCY_KEY_REUSED"
+	CodeIdempotencyInProgress  = "IDEMPOTENCY_IN_PROGRESS"
 )
 
 // MessagePayloadTooLarge dipakai middleware BodyLimit dan handler yang membaca body.
