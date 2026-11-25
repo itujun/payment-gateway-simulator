@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/testredis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
@@ -167,8 +169,9 @@ func TestAuthFlow_Merchant(t *testing.T) {
 	}
 }
 
-// authFlow merakit lapisan yang sama dengan main.go (auth dan wallet) di atas database testdb. Hanya rate limiter
-// yang diganti allowAll: Redis tidak diuji di sini, dan jatah per IP akan habis di tengah alur.
+// authFlow merakit lapisan yang sama dengan main.go (auth, wallet, dan store idempotency) di atas
+// PostgreSQL testdb dan Redis testredis. Hanya rate limiter yang diganti allowAll: jatah per IP akan
+// habis di tengah alur. Key Redis tiap test tidak bertabrakan karena berisi user ID yang acak.
 type authFlow struct {
 	t      *testing.T
 	router http.Handler
@@ -199,7 +202,7 @@ func newAuthFlow(t *testing.T) authFlow {
 		Wallet:       wallet.NewService(postgres.NewWalletRepository(pool)),
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},
-		Idempotency:  alwaysStart{},
+		Idempotency:  idempotency.NewStore(testredis.Client(t)),
 	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

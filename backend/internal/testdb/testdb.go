@@ -48,8 +48,17 @@ var (
 // Run menjalankan test satu package lalu mematikan container. Dipanggil dari TestMain:
 //
 //	func TestMain(m *testing.M) { os.Exit(testdb.Run(m)) }
+//
+// Package yang juga memakai testredis memanggil m.Run sendiri, lalu Cleanup kedua package.
 func Run(m *testing.M) int {
 	code := m.Run()
+	Cleanup()
+	return code
+}
+
+// Cleanup menutup koneksi dan mematikan container. Aman dipanggil walau container tidak pernah
+// dinyalakan (tidak ada test yang memanggil New).
+func Cleanup() {
 	if admin != nil {
 		admin.Close()
 	}
@@ -60,7 +69,6 @@ func Run(m *testing.M) int {
 			fmt.Fprintf(os.Stderr, "testdb: terminate container: %v\n", err)
 		}
 	}
-	return code
 }
 
 // New mengembalikan pool ke database baru berisi semua migration, tanpa data.

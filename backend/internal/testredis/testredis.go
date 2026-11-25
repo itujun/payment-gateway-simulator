@@ -32,8 +32,17 @@ var (
 // Run menjalankan test satu package lalu mematikan container. Dipanggil dari TestMain:
 //
 //	func TestMain(m *testing.M) { os.Exit(testredis.Run(m)) }
+//
+// Package yang juga memakai testdb memanggil m.Run sendiri, lalu Cleanup kedua package.
 func Run(m *testing.M) int {
 	code := m.Run()
+	Cleanup()
+	return code
+}
+
+// Cleanup menutup client dan mematikan container. Aman dipanggil walau container tidak pernah
+// dinyalakan (tidak ada test yang memanggil Client).
+func Cleanup() {
 	if client != nil {
 		if err := client.Close(); err != nil {
 			fmt.Fprintf(os.Stderr, "testredis: close client: %v\n", err)
@@ -46,7 +55,6 @@ func Run(m *testing.M) int {
 			fmt.Fprintf(os.Stderr, "testredis: terminate container: %v\n", err)
 		}
 	}
-	return code
 }
 
 // Client mengembalikan client ke Redis bersama. Jangan ditutup oleh test; Run yang menutupnya.
