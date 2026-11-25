@@ -28,6 +28,11 @@ func (f *fakeWallets) GetWalletByUserID(_ context.Context, userID uuid.UUID) (do
 	return *f.existing, nil
 }
 
+// Transfer belum dipakai Service; test transfer menyusul bersama usecase-nya (T1.10b).
+func (f *fakeWallets) Transfer(context.Context, domain.TransferRequest) (domain.Transfer, error) {
+	return domain.Transfer{}, errors.New("not implemented")
+}
+
 func TestGetWallet(t *testing.T) {
 	now := time.Date(2026, 11, 19, 3, 0, 0, 0, time.UTC)
 	existing := &domain.Wallet{

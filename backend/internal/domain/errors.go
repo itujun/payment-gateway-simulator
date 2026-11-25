@@ -14,6 +14,28 @@ var ErrUserInactive = errors.New("user inactive")
 // ErrWalletNotFound berarti tidak ada wallet milik akun tersebut.
 var ErrWalletNotFound = errors.New("wallet not found")
 
+// ErrInvalidMoney berarti teks bukan nominal rupiah yang sah (lihat ParseMoney).
+var ErrInvalidMoney = errors.New("invalid money format")
+
+// ErrInvalidAmount berarti nominal pergerakan saldo tidak lebih dari nol.
+var ErrInvalidAmount = errors.New("amount must be positive")
+
+// ErrInsufficientBalance berarti saldo tidak cukup untuk dikurangi sebesar nominal.
+var ErrInsufficientBalance = errors.New("insufficient balance")
+
+// ErrBalanceLimitExceeded berarti saldo akan melewati MaxMoney bila ditambah.
+var ErrBalanceLimitExceeded = errors.New("balance limit exceeded")
+
+// ErrSelfTransfer berarti wallet tujuan transfer adalah wallet pengirim sendiri.
+var ErrSelfTransfer = errors.New("cannot transfer to own wallet")
+
+// ErrRecipientNotFound berarti wallet tujuan tidak ada atau pemiliknya nonaktif.
+// Keduanya sengaja satu error, supaya pengirim tidak bisa menebak status akun orang lain.
+var ErrRecipientNotFound = errors.New("recipient not found")
+
+// ErrReferenceReused berarti reference ID sudah tercatat untuk operasi dengan isi berbeda.
+var ErrReferenceReused = errors.New("reference already used")
+
 // ErrRefreshTokenNotFound berarti refresh token tidak dikenal atau sudah kedaluwarsa.
 var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 

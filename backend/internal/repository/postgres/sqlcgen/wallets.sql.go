@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createWallet = `-- name: CreateWallet :exec
@@ -47,4 +48,65 @@ func (q *Queries) GetWalletByUserID(ctx context.Context, userID uuid.UUID) (GetW
 		&i.IsActive,
 	)
 	return i, err
+}
+
+const getWalletIDByUserID = `-- name: GetWalletIDByUserID :one
+SELECT id
+FROM wallets
+WHERE user_id = $1
+`
+
+// Tanpa lock: ID wallet tidak pernah berubah, jadi aman dibaca sebelum baris dikunci.
+func (q *Queries) GetWalletIDByUserID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getWalletIDByUserID, userID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockWalletByID = `-- name: LockWalletByID :one
+SELECT w.id, w.user_id, w.balance, w.created_at, w.updated_at, u.is_active
+FROM wallets AS w
+JOIN users AS u ON u.id = w.user_id
+WHERE w.id = $1
+FOR NO KEY UPDATE OF w
+`
+
+type LockWalletByIDRow struct {
+	Wallet   Wallet
+	IsActive bool
+}
+
+// Mengunci baris wallet sampai transaction selesai, lalu membaca saldo terbarunya.
+// OF w: yang dikunci hanya baris wallets; status akun cukup dibaca, baris users tidak dikunci.
+func (q *Queries) LockWalletByID(ctx context.Context, id uuid.UUID) (LockWalletByIDRow, error) {
+	row := q.db.QueryRow(ctx, lockWalletByID, id)
+	var i LockWalletByIDRow
+	err := row.Scan(
+		&i.Wallet.ID,
+		&i.Wallet.UserID,
+		&i.Wallet.Balance,
+		&i.Wallet.CreatedAt,
+		&i.Wallet.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
+
+const updateWalletBalance = `-- name: UpdateWalletBalance :exec
+UPDATE wallets
+SET balance = $2, updated_at = now()
+WHERE id = $1
+`
+
+type UpdateWalletBalanceParams struct {
+	ID      uuid.UUID
+	Balance pgtype.Numeric
+}
+
+// Hanya dipanggil setelah LockWalletByID di transaction yang sama.
+// updated_at diisi di sini karena tabel wallets tidak punya trigger untuk itu.
+func (q *Queries) UpdateWalletBalance(ctx context.Context, arg UpdateWalletBalanceParams) error {
+	_, err := q.db.Exec(ctx, updateWalletBalance, arg.ID, arg.Balance)
+	return err
 }

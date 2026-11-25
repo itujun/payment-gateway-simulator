@@ -17,10 +17,49 @@ type Wallet struct {
 	UpdatedAt time.Time
 }
 
+// Debit mengurangi saldo sebesar amount. Error: ErrInvalidAmount bila amount tidak lebih dari nol,
+// ErrInsufficientBalance bila saldo kurang. Saldo tidak berubah bila ada error.
+func (w *Wallet) Debit(amount Money) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	if w.Balance < amount {
+		return ErrInsufficientBalance
+	}
+	w.Balance -= amount
+	return nil
+}
+
+// Credit menambah saldo sebesar amount. Error: ErrInvalidAmount bila amount tidak lebih dari nol,
+// ErrBalanceLimitExceeded bila hasilnya melewati MaxMoney. Saldo tidak berubah bila ada error.
+func (w *Wallet) Credit(amount Money) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	// Ditulis sebagai pengurangan: Balance + amount sendiri bisa meluap sebelum sempat dibandingkan.
+	if w.Balance > MaxMoney-amount {
+		return ErrBalanceLimitExceeded
+	}
+	w.Balance += amount
+	return nil
+}
+
 // WalletRepository membaca dan mengubah wallet user.
 type WalletRepository interface {
 	// GetWalletByUserID mengambil wallet milik akun userID. Error yang mungkin:
 	//   - ErrWalletNotFound: akun tidak ada, atau bukan role user (merchant dan admin tidak punya wallet).
 	//   - ErrUserInactive: akun pemilik wallet sudah dinonaktifkan.
 	GetWalletByUserID(ctx context.Context, userID uuid.UUID) (Wallet, error)
+
+	// Transfer memindahkan saldo dari wallet milik req.SenderUserID ke req.RecipientWalletID dalam
+	// satu transaction, dan mencatat dua baris ledger (transfer_out dan transfer_in) dengan
+	// req.ReferenceID. Bila ReferenceID itu sudah tercatat untuk transfer yang sama, transfer lama
+	// dikembalikan tanpa memindahkan saldo lagi. Error yang mungkin:
+	//   - ErrWalletNotFound: pengirim tidak punya wallet.
+	//   - ErrUserInactive: akun pengirim sudah dinonaktifkan.
+	//   - ErrSelfTransfer: wallet tujuan adalah wallet pengirim.
+	//   - ErrRecipientNotFound: wallet tujuan tidak ada atau pemiliknya nonaktif.
+	//   - ErrInvalidAmount, ErrInsufficientBalance, ErrBalanceLimitExceeded: dari Debit dan Credit.
+	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk operasi dengan isi berbeda.
+	Transfer(ctx context.Context, req TransferRequest) (Transfer, error)
 }
