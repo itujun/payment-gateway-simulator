@@ -62,4 +62,13 @@ type WalletRepository interface {
 	//   - ErrInvalidAmount, ErrInsufficientBalance, ErrBalanceLimitExceeded: dari Debit dan Credit.
 	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk operasi dengan isi berbeda.
 	Transfer(ctx context.Context, req TransferRequest) (Transfer, error)
+
+	// SimulatedTopup menambah saldo wallet milik req.UserID dalam satu transaction, dan mencatat satu
+	// baris ledger topup_simulated dengan req.ReferenceID. Bila ReferenceID itu sudah tercatat untuk
+	// top-up yang sama, top-up lama dikembalikan tanpa menambah saldo lagi. Error yang mungkin:
+	//   - ErrWalletNotFound: akun tidak punya wallet.
+	//   - ErrUserInactive: akun sudah dinonaktifkan.
+	//   - ErrInvalidAmount, ErrBalanceLimitExceeded: dari Credit.
+	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk operasi dengan isi berbeda.
+	SimulatedTopup(ctx context.Context, req SimulatedTopupRequest) (SimulatedTopup, error)
 }

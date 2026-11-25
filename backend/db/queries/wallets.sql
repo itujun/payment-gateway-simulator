@@ -25,6 +25,15 @@ JOIN users AS u ON u.id = w.user_id
 WHERE w.id = $1
 FOR NO KEY UPDATE OF w;
 
+-- name: LockWalletByUserID :one
+-- Sama dengan LockWalletByID, tapi dicari lewat pemilik (user_id UNIQUE). Untuk mutasi satu wallet
+-- (top-up): mencari dan mengunci cukup satu query, tanpa membaca ID wallet lebih dulu.
+SELECT sqlc.embed(w), u.is_active
+FROM wallets AS w
+JOIN users AS u ON u.id = w.user_id
+WHERE w.user_id = $1
+FOR NO KEY UPDATE OF w;
+
 -- name: UpdateWalletBalance :exec
 -- Hanya dipanggil setelah LockWalletByID di transaction yang sama.
 -- updated_at diisi di sini karena tabel wallets tidak punya trigger untuk itu.

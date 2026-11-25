@@ -93,6 +93,35 @@ func (q *Queries) LockWalletByID(ctx context.Context, id uuid.UUID) (LockWalletB
 	return i, err
 }
 
+const lockWalletByUserID = `-- name: LockWalletByUserID :one
+SELECT w.id, w.user_id, w.balance, w.created_at, w.updated_at, u.is_active
+FROM wallets AS w
+JOIN users AS u ON u.id = w.user_id
+WHERE w.user_id = $1
+FOR NO KEY UPDATE OF w
+`
+
+type LockWalletByUserIDRow struct {
+	Wallet   Wallet
+	IsActive bool
+}
+
+// Sama dengan LockWalletByID, tapi dicari lewat pemilik (user_id UNIQUE). Untuk mutasi satu wallet
+// (top-up): mencari dan mengunci cukup satu query, tanpa membaca ID wallet lebih dulu.
+func (q *Queries) LockWalletByUserID(ctx context.Context, userID uuid.UUID) (LockWalletByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, lockWalletByUserID, userID)
+	var i LockWalletByUserIDRow
+	err := row.Scan(
+		&i.Wallet.ID,
+		&i.Wallet.UserID,
+		&i.Wallet.Balance,
+		&i.Wallet.CreatedAt,
+		&i.Wallet.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
+
 const updateWalletBalance = `-- name: UpdateWalletBalance :exec
 UPDATE wallets
 SET balance = $2, updated_at = now()

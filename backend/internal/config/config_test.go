@@ -198,7 +198,12 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestLoadEnableAPIDocs(t *testing.T) {
+// TestLoadFlags menguji semua env bernilai "true"/"false" dengan kasus yang sama.
+func TestLoadFlags(t *testing.T) {
+	flags := map[string]func(*Config) bool{
+		"ENABLE_API_DOCS":        func(c *Config) bool { return c.EnableAPIDocs },
+		"ENABLE_SIMULATED_TOPUP": func(c *Config) bool { return c.EnableSimulatedTopup },
+	}
 	tests := []struct {
 		name    string
 		raw     string
@@ -214,28 +219,40 @@ func TestLoadEnableAPIDocs(t *testing.T) {
 		{name: "typo", raw: "ture", wantErr: true},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("DATABASE_URL", testDatabaseURL)
-			t.Setenv("REDIS_URL", testRedisURL)
-			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
-			t.Setenv("JWT_SECRET", testJWTSecret)
-			t.Setenv("ENABLE_API_DOCS", tt.raw)
-
-			cfg, err := Load()
-
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected an error, got nil")
+	for flag, value := range flags {
+		for _, tt := range tests {
+			t.Run(flag+"/"+tt.name, func(t *testing.T) {
+				t.Setenv("DATABASE_URL", testDatabaseURL)
+				t.Setenv("REDIS_URL", testRedisURL)
+				t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+				t.Setenv("JWT_SECRET", testJWTSecret)
+				// Semua flag dikosongkan dulu, supaya env di terminal tidak ikut menentukan hasil.
+				for other := range flags {
+					t.Setenv(other, "")
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if cfg.EnableAPIDocs != tt.want {
-				t.Errorf("EnableAPIDocs = %v, want %v", cfg.EnableAPIDocs, tt.want)
-			}
-		})
+				t.Setenv(flag, tt.raw)
+
+				cfg, err := Load()
+
+				if tt.wantErr {
+					if err == nil {
+						t.Fatal("expected an error, got nil")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := value(cfg); got != tt.want {
+					t.Errorf("%s = %v, want %v", flag, got, tt.want)
+				}
+				// Flag lain tidak ikut menyala.
+				for other, otherValue := range flags {
+					if other != flag && otherValue(cfg) {
+						t.Errorf("%s turned on by %s=%q", other, flag, tt.raw)
+					}
+				}
+			})
+		}
 	}
 }

@@ -41,6 +41,11 @@ func (f *fakeWallets) Transfer(_ context.Context, req domain.TransferRequest) (d
 	return f.transferResult, nil
 }
 
+// SimulatedTopup belum dipakai usecase (T1.16b); ada supaya fakeWallets memenuhi interface.
+func (f *fakeWallets) SimulatedTopup(context.Context, domain.SimulatedTopupRequest) (domain.SimulatedTopup, error) {
+	return domain.SimulatedTopup{}, errors.New("fakeWallets: SimulatedTopup not implemented")
+}
+
 func TestGetWallet(t *testing.T) {
 	now := time.Date(2026, 11, 19, 3, 0, 0, 0, time.UTC)
 	existing := &domain.Wallet{

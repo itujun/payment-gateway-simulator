@@ -357,9 +357,11 @@ func assertLedger(t *testing.T, pool *pgxpool.Pool, referenceID uuid.UUID, want 
 // transaksi, urut dari terkecil.
 func assertBalancesAfter(t *testing.T, pool *pgxpool.Pool, walletID uuid.UUID, typ string, want ...string) {
 	t.Helper()
+	// ORDER BY wajib menyebut t.balance_after: nama tanpa tabel lebih dulu dicocokkan ke kolom hasil
+	// SELECT (balance_after::text), sehingga yang diurutkan teks dan "100.00" jatuh sebelum "20.00".
 	rows, err := pool.Query(t.Context(), `
-		SELECT balance_after::text FROM transactions
-		WHERE wallet_id = $1 AND type = $2 ORDER BY balance_after`, walletID, typ)
+		SELECT t.balance_after::text FROM transactions AS t
+		WHERE t.wallet_id = $1 AND t.type = $2 ORDER BY t.balance_after`, walletID, typ)
 	if err != nil {
 		t.Fatalf("query balance_after: %v", err)
 	}

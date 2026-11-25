@@ -39,6 +39,9 @@ type Config struct {
 	TrustedProxies []string
 	// EnableAPIDocs menyalakan Swagger UI di /api/docs/. Mati bila tidak diisi.
 	EnableAPIDocs bool
+	// EnableSimulatedTopup memasang endpoint top-up simulasi: saldo bertambah tanpa pembayaran,
+	// jalur cadangan demo bila Midtrans Sandbox bermasalah. Mati bila tidak diisi.
+	EnableSimulatedTopup bool
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -53,19 +56,21 @@ func Load() (*Config, error) {
 	keyReuseErr := requireDistinctKeys(jwtSecret, webhookSecretKey)
 	trustedProxies, trustedProxiesErr := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	enableAPIDocs, enableAPIDocsErr := parseFlag("ENABLE_API_DOCS")
+	enableSimulatedTopup, enableSimulatedTopupErr := parseFlag("ENABLE_SIMULATED_TOPUP")
 	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
-		trustedProxiesErr, enableAPIDocsErr); err != nil {
+		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
-		Env:              env,
-		Port:             port,
-		DatabaseURL:      databaseURL,
-		RedisURL:         redisURL,
-		WebhookSecretKey: webhookSecretKey,
-		JWTSecret:        jwtSecret,
-		TrustedProxies:   trustedProxies,
-		EnableAPIDocs:    enableAPIDocs,
+		Env:                  env,
+		Port:                 port,
+		DatabaseURL:          databaseURL,
+		RedisURL:             redisURL,
+		WebhookSecretKey:     webhookSecretKey,
+		JWTSecret:            jwtSecret,
+		TrustedProxies:       trustedProxies,
+		EnableAPIDocs:        enableAPIDocs,
+		EnableSimulatedTopup: enableSimulatedTopup,
 	}, nil
 }
 

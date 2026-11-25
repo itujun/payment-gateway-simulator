@@ -76,11 +76,12 @@ func (r *WalletRepository) Transfer(ctx context.Context, req domain.TransferRequ
 				return err
 			}
 		}
-		out, err := createLedgerEntry(ctx, queries, sender.wallet, domain.TransactionTransferOut, req)
+		out, err := createLedgerEntry(ctx, queries, sender.wallet, domain.TransactionTransferOut, req.Amount, req.ReferenceID)
 		if err != nil {
 			return err
 		}
-		if _, err := createLedgerEntry(ctx, queries, recipient.wallet, domain.TransactionTransferIn, req); err != nil {
+		_, err = createLedgerEntry(ctx, queries, recipient.wallet, domain.TransactionTransferIn, req.Amount, req.ReferenceID)
+		if err != nil {
 			return err
 		}
 
@@ -127,22 +128,6 @@ func lockTransferWallets(ctx context.Context, queries *sqlcgen.Queries, senderID
 	return locked[senderID], locked[recipientID], nil
 }
 
-// createLedgerEntry menulis satu baris ledger berisi saldo wallet w setelah berubah.
-func createLedgerEntry(ctx context.Context, queries *sqlcgen.Queries, w domain.Wallet, typ domain.TransactionType, req domain.TransferRequest) (sqlcgen.Transaction, error) {
-	row, err := queries.CreateWalletTransaction(ctx, sqlcgen.CreateWalletTransactionParams{
-		WalletID:     &w.ID,
-		Type:         string(typ),
-		Amount:       numericFromMoney(req.Amount),
-		BalanceAfter: numericFromMoney(w.Balance),
-		ReferenceID:  req.ReferenceID,
-	})
-	// Lapis terakhir: UNIQUE (reference_id, type) tetap menolak bila pengecekan di atas terlewati.
-	if isUniqueViolation(err, "uq_transactions_reference_type") {
-		return sqlcgen.Transaction{}, domain.ErrReferenceReused
-	}
-	return row, err
-}
-
 // recordedTransfer menyusun ulang transfer yang sudah tercatat dengan ReferenceID ini. Isinya
 // wajib sama dengan req (pengirim, tujuan, nominal); selain itu ReferenceID dipakai untuk hal lain.
 func recordedTransfer(rows []sqlcgen.Transaction, req domain.TransferRequest, senderID uuid.UUID) (domain.Transfer, error) {
@@ -166,29 +151,18 @@ func recordedTransfer(rows []sqlcgen.Transaction, req domain.TransferRequest, se
 	return transfer, nil
 }
 
-func ownedBy(row sqlcgen.Transaction, walletID uuid.UUID) bool {
-	return row.WalletID != nil && *row.WalletID == walletID
-}
-
 // toDomainTransfer menyusun hasil transfer dari baris transfer_out milik pengirim.
 func toDomainTransfer(out sqlcgen.Transaction, recipientID uuid.UUID) (domain.Transfer, error) {
-	if out.WalletID == nil {
-		return domain.Transfer{}, fmt.Errorf("ledger entry %s has no wallet", out.ID)
-	}
-	amount, err := moneyFromNumeric(out.Amount)
+	entry, err := toWalletLedgerEntry(out)
 	if err != nil {
-		return domain.Transfer{}, fmt.Errorf("ledger entry %s amount: %w", out.ID, err)
-	}
-	balanceAfter, err := moneyFromNumeric(out.BalanceAfter)
-	if err != nil {
-		return domain.Transfer{}, fmt.Errorf("ledger entry %s balance after: %w", out.ID, err)
+		return domain.Transfer{}, err
 	}
 	return domain.Transfer{
-		ReferenceID:        out.ReferenceID,
-		SenderWalletID:     *out.WalletID,
+		ReferenceID:        entry.ReferenceID,
+		SenderWalletID:     entry.WalletID,
 		RecipientWalletID:  recipientID,
-		Amount:             amount,
-		SenderBalanceAfter: balanceAfter,
-		CreatedAt:          out.CreatedAt.UTC(),
+		Amount:             entry.Amount,
+		SenderBalanceAfter: entry.BalanceAfter,
+		CreatedAt:          entry.CreatedAt,
 	}, nil
 }
