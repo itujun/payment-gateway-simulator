@@ -9,23 +9,27 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/apierror"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"go.uber.org/zap"
 )
 
-// policy adalah aturan satu route: siapa boleh memanggil (roles) dan jatah request-nya (limits).
+// policy adalah aturan satu route: siapa boleh memanggil (roles), jatah request-nya (limits),
+// dan nama endpoint middleware Idempotency (idempotency, kosong bila tidak dipasang).
 // roles kosong berarti public (tanpa login); route login memakai roles: allRoles,
 // atau daftar role tertentu, mis. []domain.Role{domain.RoleUser}.
 type policy struct {
-	roles  []domain.Role
-	limits limitPolicy
+	roles       []domain.Role
+	limits      limitPolicy
+	idempotency string
 }
 
 // limitPolicy wajib diisi lewat limited atau exemptLimit, supaya setiap route
@@ -44,10 +48,11 @@ func exemptLimit(reason string) limitPolicy { return limitPolicy{exemptReason: r
 var allRoles = []domain.Role{domain.RoleUser, domain.RoleMerchant, domain.RoleAdmin}
 
 // routePolicy adalah daftar resmi aturan setiap route. Setiap route di router wajib ada di sini:
-// TestRoutePolicy_CoversEveryRoute gagal bila ada yang terlewat, sedangkan TestRoutePolicy_Enforced
-// dan TestRoutePolicy_LimitsEnforced membuktikan router benar-benar menegakkannya.
-// Nama rule ditulis ulang sebagai teks, tidak mengambil dari rate_limits.go, supaya daftar ini
-// tetap menjadi pembanding yang terpisah dari kode yang diuji.
+// TestRoutePolicy_CoversEveryRoute gagal bila ada yang terlewat, sedangkan TestRoutePolicy_Enforced,
+// TestRoutePolicy_LimitsEnforced, dan TestRoutePolicy_IdempotencyEnforced membuktikan router
+// benar-benar menegakkannya.
+// Nama rule dan endpoint ditulis ulang sebagai teks, tidak mengambil dari rate_limits.go dan
+// router.go, supaya daftar ini tetap menjadi pembanding yang terpisah dari kode yang diuji.
 var routePolicy = map[string]policy{
 	"GET /api/v1/health":                  {limits: exemptLimit("probe monitoring, tanpa data user")},
 	"GET /api/v1/ready":                   {limits: exemptLimit("probe monitoring, hanya ping PostgreSQL dan Redis")},
@@ -59,6 +64,11 @@ var routePolicy = map[string]policy{
 	"GET /api/v1/me":                      {roles: allRoles, limits: limited("user-read")},
 	"GET /api/v1/wallet":                  {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
 	"GET /api/docs/*any":                  {limits: exemptLimit("halaman dokumentasi statis, hanya ada bila ENABLE_API_DOCS=true")},
+	"POST /api/v1/wallet/transfer": {
+		roles:       []domain.Role{domain.RoleUser},
+		limits:      limited("transfer-user"),
+		idempotency: "wallet-transfer",
+	},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -185,10 +195,97 @@ func TestRoutePolicy_Enforced(t *testing.T) {
 	}
 }
 
-// newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route
-// dan rate limit-nya, jadi hasil handler di belakangnya tidak penting. Semua fitur opsional
-// dinyalakan (mis. EnableAPIDocs), supaya route-nya juga wajib tercatat di routePolicy.
+// TestRoutePolicy_IdempotencyEnforced membuktikan setiap route memakai Idempotency dengan nama
+// endpoint yang tercatat (atau tidak memakainya sama sekali), dan baru setelah Auth dan rate
+// limit: request yang ditolak lebih dulu tidak boleh membuat catatan di store.
+func TestRoutePolicy_IdempotencyEnforced(t *testing.T) {
+	tokens := newTestTokens(t)
+
+	for key, p := range routePolicy {
+		method, path, _ := strings.Cut(key, " ")
+		path = concretePath(path)
+
+		t.Run(key, func(t *testing.T) {
+			authorization := ""
+			if len(p.roles) > 0 {
+				authorization = newBearer(t, tokens, p.roles[0])
+			}
+			store := &recordingStore{}
+			serveIdempotent(newPolicyRouterWith(t, tokens, allowAll{}, store), method, path, authorization)
+
+			var want []string
+			if p.idempotency != "" {
+				want = []string{p.idempotency}
+			}
+			if !slices.Equal(store.endpoints, want) {
+				t.Errorf("idempotency endpoints %v, want %v", store.endpoints, want)
+			}
+		})
+
+		if p.idempotency == "" {
+			continue
+		}
+		t.Run(key+" rate limited", func(t *testing.T) {
+			authorization := ""
+			if len(p.roles) > 0 {
+				authorization = newBearer(t, tokens, p.roles[0])
+			}
+			store := &recordingStore{}
+			serveIdempotent(newPolicyRouterWith(t, tokens, denyAll{}, store), method, path, authorization)
+			if len(store.endpoints) != 0 {
+				t.Errorf("rate-limited request reached the store %v; Idempotency must run after rate limit", store.endpoints)
+			}
+		})
+		if len(p.roles) == 0 {
+			continue
+		}
+		t.Run(key+" without token", func(t *testing.T) {
+			store := &recordingStore{}
+			serveIdempotent(newPolicyRouterWith(t, tokens, allowAll{}, store), method, path, "")
+			if len(store.endpoints) != 0 {
+				t.Errorf("rejected request reached the store %v; Idempotency must run after Auth", store.endpoints)
+			}
+		})
+	}
+}
+
+// serveIdempotent mengirim request dengan Idempotency-Key, supaya middleware sampai membuka store.
+func serveIdempotent(router *gin.Engine, method, path, authorization string) {
+	request := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+	request.Header.Set("Idempotency-Key", "policy-test")
+	if authorization != "" {
+		request.Header.Set("Authorization", authorization)
+	}
+	router.ServeHTTP(httptest.NewRecorder(), request)
+}
+
+// recordingStore mencatat nama endpoint setiap Begin, lalu menganggap request itu baru.
+type recordingStore struct {
+	alwaysStart
+	endpoints []string
+}
+
+func (s *recordingStore) Begin(ctx context.Context, key idempotency.Key, hash string) (idempotency.Outcome, error) {
+	s.endpoints = append(s.endpoints, key.Endpoint)
+	return s.alwaysStart.Begin(ctx, key, hash)
+}
+
+// denyAll menolak semua request, seperti jatah yang sudah habis.
+type denyAll struct{}
+
+func (denyAll) Allow(context.Context, ratelimit.Rule, string) (ratelimit.Result, error) {
+	return ratelimit.Result{Allowed: false, RetryAfter: time.Second}, nil
+}
+
+// newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route,
+// rate limit, dan idempotency-nya, jadi hasil handler di belakangnya tidak penting. Semua fitur
+// opsional dinyalakan (mis. EnableAPIDocs), supaya route-nya juga wajib tercatat di routePolicy.
 func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Limiter) *gin.Engine {
+	t.Helper()
+	return newPolicyRouterWith(t, tokens, limiter, alwaysStart{})
+}
+
+func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware.Limiter, store middleware.IdempotencyStore) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router, err := NewRouter(zap.NewNop(), Dependencies{
@@ -196,6 +293,7 @@ func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Lim
 		Wallet:        &fakeWalletService{},
 		AccessTokens:  tokens,
 		RateLimiter:   limiter,
+		Idempotency:   store,
 		EnableAPIDocs: true,
 	})
 	if err != nil {

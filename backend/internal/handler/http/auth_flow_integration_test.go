@@ -199,6 +199,7 @@ func newAuthFlow(t *testing.T) authFlow {
 		Wallet:       wallet.NewService(postgres.NewWalletRepository(pool)),
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},
+		Idempotency:  alwaysStart{},
 	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

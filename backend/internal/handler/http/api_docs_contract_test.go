@@ -24,8 +24,15 @@ type apiSpec struct {
 }
 
 type specOperation struct {
-	Security  []map[string][]string   `json:"security"`
-	Responses map[string]specResponse `json:"responses"`
+	Security   []map[string][]string   `json:"security"`
+	Parameters []specParameter         `json:"parameters"`
+	Responses  map[string]specResponse `json:"responses"`
+}
+
+type specParameter struct {
+	Name     string `json:"name"`
+	In       string `json:"in"`
+	Required bool   `json:"required"`
 }
 
 type specResponse struct {
@@ -143,6 +150,57 @@ func TestAPIDocs_FailuresMatchPolicy(t *testing.T) {
 			t.Errorf("%s: document @Header 429 {integer} Retry-After", key)
 		}
 	}
+}
+
+// idempotencyFailures adalah semua penolakan middleware Idempotency: status, kode error, dan
+// apakah response itu membawa header Retry-After.
+var idempotencyFailures = []struct {
+	status     string
+	code       string
+	retryAfter bool
+}{
+	{"400", apierror.CodeIdempotencyKeyRequired, false},
+	{"400", apierror.CodeInvalidIdempotencyKey, false},
+	{"409", apierror.CodeIdempotencyInProgress, true},
+	{"422", apierror.CodeIdempotencyKeyReused, false},
+	{"503", apierror.CodeServiceUnavailable, true},
+}
+
+func TestAPIDocs_IdempotencyMatchesPolicy(t *testing.T) {
+	spec := loadSpec(t)
+	for key, specKey := range documentedRoutes(spec.BasePath) {
+		op, ok := spec.operation(specKey)
+		if !ok {
+			continue // dilaporkan TestAPIDocs_CoversEveryRoute
+		}
+		idempotent := routePolicy[key].idempotency != ""
+
+		// Dua arah: route tanpa Idempotency juga tidak boleh meminta header yang diabaikan.
+		if documented := hasRequiredHeader(op, "Idempotency-Key"); documented != idempotent {
+			t.Errorf("%s: @Param Idempotency-Key header required documented = %v, but the route uses Idempotency = %v",
+				key, documented, idempotent)
+		}
+		if !idempotent {
+			continue
+		}
+		for _, f := range idempotencyFailures {
+			if !documentsCode(op, f.status, f.code) {
+				t.Errorf("%s uses Idempotency: document @Failure %s with %q", key, f.status, f.code)
+			}
+			if _, has := op.Responses[f.status].Headers["Retry-After"]; f.retryAfter && !has {
+				t.Errorf("%s: document @Header %s {integer} Retry-After", key, f.status)
+			}
+		}
+	}
+}
+
+func hasRequiredHeader(op specOperation, name string) bool {
+	for _, p := range op.Parameters {
+		if p.In == "header" && p.Name == name && p.Required {
+			return true
+		}
+	}
+	return false
 }
 
 func hasSecurity(op specOperation, name string) bool {

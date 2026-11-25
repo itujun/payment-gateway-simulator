@@ -14,7 +14,7 @@ import (
 func newDocsRouter(t *testing.T, enabled bool) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, EnableAPIDocs: enabled})
+	router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}, EnableAPIDocs: enabled})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}

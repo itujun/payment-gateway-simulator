@@ -103,7 +103,7 @@ func Idempotency(store IdempotencyStore, endpoint string, subject Subject) gin.H
 				"Request dengan Idempotency-Key ini masih diproses, coba lagi sebentar lagi")
 		case idempotency.StateMismatch:
 			apierror.Abort(c, http.StatusUnprocessableEntity, apierror.CodeIdempotencyKeyReused,
-				"Idempotency-Key sudah dipakai untuk request dengan isi berbeda")
+				apierror.MessageIdempotencyKeyReused)
 		default:
 			log.Error("idempotency unknown state", zap.Int("state", int(outcome.State)))
 			apierror.Abort(c, http.StatusInternalServerError, apierror.CodeInternalError, apierror.MessageInternalError)

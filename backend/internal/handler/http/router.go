@@ -19,6 +19,11 @@ const apiPrefix = "/api/v1"
 // (beberapa KB), tapi cukup kecil supaya body raksasa tidak menghabiskan memori server.
 const maxBodyBytes = 1 << 20
 
+// endpointWalletTransfer adalah nama endpoint di key idempotency. Nama ini ikut membentuk
+// reference_id yang tersimpan di ledger, jadi jangan diganti setelah dipakai: retry dengan key
+// lama tidak akan dikenali lagi, baik di Redis maupun di database.
+const endpointWalletTransfer = "wallet-transfer"
+
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
@@ -28,6 +33,9 @@ type Dependencies struct {
 	AccessTokens middleware.AccessTokenParser
 	// RateLimiter menghitung jatah request setiap route. Wajib diisi; di production *ratelimit.Limiter.
 	RateLimiter middleware.Limiter
+	// Idempotency mencatat hasil route yang memindahkan uang. Wajib diisi; di production
+	// *idempotency.Store.
+	Idempotency middleware.IdempotencyStore
 	// TrustedProxies adalah IP atau CIDR reverse proxy yang boleh mengisi X-Forwarded-For.
 	// Kosong berarti IP klien selalu diambil dari koneksi, jadi tidak bisa dipalsukan lewat header.
 	TrustedProxies []string
@@ -44,6 +52,11 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	// Tanpa limiter, route rate limit akan panic saat dipanggil. Ditolak sejak awal (fail fast).
 	if deps.RateLimiter == nil {
 		return nil, errors.New("rate limiter is required")
+	}
+	// Tanpa store, route transfer akan panic saat dipanggil, dan uang tidak boleh dipindah
+	// tanpa perlindungan request ganda. Ditolak sejak awal juga.
+	if deps.Idempotency == nil {
+		return nil, errors.New("idempotency store is required")
 	}
 	limit := func(rule ratelimit.Rule, subject middleware.Subject) gin.HandlerFunc {
 		return middleware.RateLimit(deps.RateLimiter, rule, subject)
@@ -105,6 +118,11 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	walletHandler := &walletHandler{wallets: deps.Wallet}
 	walletRoutes := protected.Group("/wallet", middleware.RequireRole(domain.RoleUser))
 	walletRoutes.GET("", limit(ruleUserRead, middleware.ByUser), walletHandler.get)
+	// Idempotency setelah rate limit: request yang jatahnya habis tidak membuat catatan di Redis.
+	walletRoutes.POST("/transfer",
+		limit(ruleTransferUser, middleware.ByUser),
+		middleware.Idempotency(deps.Idempotency, endpointWalletTransfer, middleware.ByUser),
+		walletHandler.transfer)
 
 	return router, nil
 }

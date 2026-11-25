@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
 	"go.uber.org/zap"
@@ -22,6 +23,20 @@ type allowAll struct{}
 func (allowAll) Allow(context.Context, ratelimit.Rule, string) (ratelimit.Result, error) {
 	return ratelimit.Result{Allowed: true}, nil
 }
+
+// alwaysStart menganggap setiap request baru dan tidak menyimpan apa pun: pengganti Redis
+// di test yang tidak menguji idempotency. Handler tetap mendapat reference_id dari middleware.
+type alwaysStart struct{}
+
+func (alwaysStart) Begin(context.Context, idempotency.Key, string) (idempotency.Outcome, error) {
+	return idempotency.Outcome{State: idempotency.StateStarted, Lease: "test-lease"}, nil
+}
+
+func (alwaysStart) Complete(context.Context, idempotency.Key, string, idempotency.Response) error {
+	return nil
+}
+
+func (alwaysStart) Release(context.Context, idempotency.Key, string) error { return nil }
 
 func TestRouter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -88,7 +103,7 @@ func TestRouter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, ReadinessChecks: tt.checks})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}, ReadinessChecks: tt.checks})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -113,7 +128,7 @@ func TestRouter_LogsPanicWithRequestID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	core, logs := observer.New(zapcore.DebugLevel)
-	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}})
+	router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -176,7 +191,7 @@ func TestRouter_BodyLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &fakeAuthService{}
-			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Auth: service})
+			router, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}, Auth: service})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -219,7 +234,7 @@ func TestRouter_ClientIP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zapcore.InfoLevel)
-			router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, TrustedProxies: tt.trustedProxies})
+			router, err := NewRouter(zap.New(core), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}, TrustedProxies: tt.trustedProxies})
 			if err != nil {
 				t.Fatalf("NewRouter: %v", err)
 			}
@@ -241,13 +256,20 @@ func TestRouter_ClientIP(t *testing.T) {
 }
 
 func TestNewRouter_RejectsInvalidTrustedProxy(t *testing.T) {
-	if _, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, TrustedProxies: []string{"caddy"}}); err == nil {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}, Idempotency: alwaysStart{}, TrustedProxies: []string{"caddy"}}); err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 }
 
+// Dependency lain diisi, supaya error yang muncul benar-benar karena yang sedang diuji kosong.
 func TestNewRouter_RequiresRateLimiter(t *testing.T) {
-	if _, err := NewRouter(zap.NewNop(), Dependencies{}); err == nil {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{Idempotency: alwaysStart{}}); err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestNewRouter_RequiresIdempotencyStore(t *testing.T) {
+	if _, err := NewRouter(zap.NewNop(), Dependencies{RateLimiter: allowAll{}}); err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 }

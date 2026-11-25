@@ -16,6 +16,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/ratelimit"
@@ -109,6 +110,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Wallet:         wallet.NewService(postgres.NewWalletRepository(pool)),
 		AccessTokens:   tokens,
 		RateLimiter:    ratelimit.NewLimiter(redisClient),
+		Idempotency:    idempotency.NewStore(redisClient),
 		TrustedProxies: cfg.TrustedProxies,
 		SecureCookies:  cfg.IsProduction(),
 		EnableAPIDocs:  cfg.EnableAPIDocs,

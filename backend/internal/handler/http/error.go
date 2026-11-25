@@ -15,6 +15,11 @@ const (
 	codeInvalidCredentials  = "INVALID_CREDENTIALS" //nolint:gosec // G101 alarm palsu: kode error, bukan kredensial
 	codeAccountDisabled     = "ACCOUNT_DISABLED"
 	codeInvalidRefreshToken = "INVALID_REFRESH_TOKEN"
+	codeRecipientNotFound   = "RECIPIENT_NOT_FOUND"
+	codeSelfTransfer        = "SELF_TRANSFER"
+	codeInsufficientBalance = "INSUFFICIENT_BALANCE"
+	codeBalanceLimit        = "BALANCE_LIMIT_EXCEEDED"
+	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge
 	codeInternalError       = apierror.CodeInternalError
@@ -24,7 +29,12 @@ const (
 const (
 	messageInternalError   = apierror.MessageInternalError
 	messagePayloadTooLarge = apierror.MessagePayloadTooLarge
+	messageIdempotencyUsed = apierror.MessageIdempotencyKeyReused
 )
+
+// messageSessionInvalid dipakai route ber-login saat akun pemilik token sudah tidak ada:
+// token masih sah, tapi sesinya tidak berguna lagi, jadi client harus login ulang.
+const messageSessionInvalid = "Sesi tidak valid, silakan login ulang"
 
 // messageSessionExpired sengaja sama untuk cookie kosong, token tidak dikenal, kedaluwarsa,
 // dan token yang dipakai ulang: client cukup tahu harus login ulang.

@@ -41,7 +41,7 @@ func (h *authHandler) me(c *gin.Context) {
 	switch {
 	case errors.Is(err, domain.ErrUserNotFound):
 		// Token asli tapi akunnya tidak ada lagi: sesi ini tidak berguna, client harus login ulang.
-		writeError(c, http.StatusUnauthorized, codeUnauthorized, "Sesi tidak valid, silakan login ulang")
+		writeError(c, http.StatusUnauthorized, codeUnauthorized, messageSessionInvalid)
 		return
 	case errors.Is(err, auth.ErrAccountDisabled):
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")

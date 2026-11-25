@@ -28,6 +28,10 @@ const (
 // MessagePayloadTooLarge dipakai middleware BodyLimit dan handler yang membaca body.
 const MessagePayloadTooLarge = "Body request terlalu besar"
 
+// MessageIdempotencyKeyReused dipakai middleware Idempotency (catatan Redis) dan handler yang
+// menerima penolakan yang sama dari database (backstop reference_id): client melihat satu pesan.
+const MessageIdempotencyKeyReused = "Idempotency-Key sudah dipakai untuk request dengan isi berbeda"
+
 // MessageInternalError sengaja umum: detail error hanya masuk log, tidak ke client.
 const MessageInternalError = "Terjadi kesalahan pada server"
 

@@ -25,4 +25,8 @@ var (
 	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
 	// /me dan /wallet berbagi jatah ini: keduanya dipanggil bersamaan saat halaman dibuka.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
+	// Transfer mengunci dua baris wallet di database, jadi dibatasi per user (angka sama dengan
+	// PaySim). Retry dengan Idempotency-Key yang sama ikut menghabiskan jatah, karena dihitung
+	// sebelum catatan idempotency dibaca.
+	ruleTransferUser = ratelimit.Rule{Name: "transfer-user", Limit: 20, Period: time.Minute}
 )

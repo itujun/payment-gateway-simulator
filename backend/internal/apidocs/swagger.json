@@ -488,6 +488,136 @@
                     }
                 }
             }
+        },
+        "/wallet/transfer": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Moves balance from the caller's wallet to another user's wallet in one database transaction.\nThe sender is always the access token owner. Amounts are decimal strings, e.g. \"50000.00\".\nA missing or disabled recipient both return RECIPIENT_NOT_FOUND, and the recipient's balance is never returned.\nA retry with the same Idempotency-Key and body replays the stored 201 or 422 response instead of transferring again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Transfer to another wallet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Unique per transfer intent, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Recipient wallet and amount",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/TransferRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/Transfer"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "RECIPIENT_NOT_FOUND",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "INSUFFICIENT_BALANCE, SELF_TRANSFER, BALANCE_LIMIT_EXCEEDED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -657,6 +787,69 @@
                 "password": {
                     "type": "string",
                     "example": "rahasia123"
+                }
+            }
+        },
+        "Transfer": {
+            "type": "object",
+            "required": [
+                "amount",
+                "balance_after",
+                "created_at",
+                "currency",
+                "from_wallet_id",
+                "reference_id",
+                "to_wallet_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "balance_after": {
+                    "description": "BalanceAfter adalah saldo pengirim tepat setelah transfer ini.",
+                    "type": "string",
+                    "example": "100000.50"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "from_wallet_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "to_wallet_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "TransferRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "to_wallet_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "to_wallet_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },
