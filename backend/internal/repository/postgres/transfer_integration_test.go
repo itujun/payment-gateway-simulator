@@ -4,12 +4,14 @@ package postgres_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -232,6 +234,48 @@ func TestTransfer_OppositeDirectionsDoNotDeadlock(t *testing.T) {
 	}
 }
 
+// Banyak transfer bersamaan dari saldo yang hanya cukup untuk sebagian. Tanpa gembok baris, beberapa
+// transaction membaca saldo lama yang sama lalu saling menimpa (lost update): lebih banyak transfer
+// yang lolos daripada uang yang ada, dan saldo penerima tidak cocok dengan saldo pengirim.
+func TestTransfer_ConcurrentFromSameBalance(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewWalletRepository(pool)
+	budi := walletWithBalance(t, pool, "budi@example.com", 7_000) // Rp70,00: cukup untuk 7 transfer
+	sari := walletWithBalance(t, pool, "sari@example.com", 0)
+
+	const n = 10 // 10 × Rp10,00
+	errs := concurrently(t, pool, n, func(int) error {
+		_, err := repo.Transfer(t.Context(), domain.TransferRequest{
+			SenderUserID: budi.UserID, RecipientWalletID: sari.ID, Amount: 1_000, ReferenceID: uuid.New(),
+		})
+		return err
+	})
+
+	var succeeded, insufficient int
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, domain.ErrInsufficientBalance):
+			insufficient++
+		default:
+			t.Errorf("transfer %d: %v", i, err)
+		}
+	}
+	if succeeded != 7 || insufficient != 3 {
+		t.Errorf("succeeded %d, insufficient balance %d; want 7 and 3", succeeded, insufficient)
+	}
+
+	assertBalance(t, pool, budi.ID, "0.00")
+	assertBalance(t, pool, sari.ID, "70.00")
+	// Setiap transfer yang lolos melihat saldo hasil transfer sebelumnya, jadi balance_after tidak
+	// pernah kembar. Dibandingkan urut dari terkecil, karena urutan selesainya tidak bisa ditebak.
+	assertBalancesAfter(t, pool, budi.ID, "transfer_out",
+		"0.00", "10.00", "20.00", "30.00", "40.00", "50.00", "60.00")
+	assertBalancesAfter(t, pool, sari.ID, "transfer_in",
+		"10.00", "20.00", "30.00", "40.00", "50.00", "60.00", "70.00")
+}
+
 // Database yang tidak bisa dihubungi tidak boleh menyamar jadi penolakan aturan bisnis.
 func TestTransfer_DatabaseDown(t *testing.T) {
 	pool := testdb.New(t)
@@ -306,6 +350,25 @@ func assertLedger(t *testing.T, pool *pgxpool.Pool, referenceID uuid.UUID, want 
 		if got[i] != want[i] {
 			t.Errorf("ledger[%d] = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+// assertBalancesAfter membandingkan semua balance_after milik satu wallet untuk satu jenis
+// transaksi, urut dari terkecil.
+func assertBalancesAfter(t *testing.T, pool *pgxpool.Pool, walletID uuid.UUID, typ string, want ...string) {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), `
+		SELECT balance_after::text FROM transactions
+		WHERE wallet_id = $1 AND type = $2 ORDER BY balance_after`, walletID, typ)
+	if err != nil {
+		t.Fatalf("query balance_after: %v", err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("read balance_after: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s balance_after of wallet %s = %v, want %v", typ, walletID, got, want)
 	}
 }
 
