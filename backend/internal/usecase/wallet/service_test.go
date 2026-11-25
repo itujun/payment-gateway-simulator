@@ -10,11 +10,16 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 )
 
-// fakeWallets menyimpan satu wallet di memori dan mencatat userID yang diminta.
+// fakeWallets menyimpan satu wallet di memori dan mencatat apa yang diminta.
+// err dikembalikan oleh method mana pun yang dipanggil.
 type fakeWallets struct {
 	existing  *domain.Wallet
 	err       error
 	requested uuid.UUID
+
+	// transferResult dikembalikan Transfer; transferReq nil berarti Transfer tidak dipanggil.
+	transferResult domain.Transfer
+	transferReq    *domain.TransferRequest
 }
 
 func (f *fakeWallets) GetWalletByUserID(_ context.Context, userID uuid.UUID) (domain.Wallet, error) {
@@ -28,9 +33,12 @@ func (f *fakeWallets) GetWalletByUserID(_ context.Context, userID uuid.UUID) (do
 	return *f.existing, nil
 }
 
-// Transfer belum dipakai Service; test transfer menyusul bersama usecase-nya (T1.10b).
-func (f *fakeWallets) Transfer(context.Context, domain.TransferRequest) (domain.Transfer, error) {
-	return domain.Transfer{}, errors.New("not implemented")
+func (f *fakeWallets) Transfer(_ context.Context, req domain.TransferRequest) (domain.Transfer, error) {
+	f.transferReq = &req
+	if f.err != nil {
+		return domain.Transfer{}, f.err
+	}
+	return f.transferResult, nil
 }
 
 func TestGetWallet(t *testing.T) {
