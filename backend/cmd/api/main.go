@@ -106,14 +106,15 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 			{Name: "postgres", Ping: pool.Ping},
 			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 		},
-		Auth:           authService,
-		Wallet:         wallet.NewService(postgres.NewWalletRepository(pool)),
-		AccessTokens:   tokens,
-		RateLimiter:    ratelimit.NewLimiter(redisClient),
-		Idempotency:    idempotency.NewStore(redisClient),
-		TrustedProxies: cfg.TrustedProxies,
-		SecureCookies:  cfg.IsProduction(),
-		EnableAPIDocs:  cfg.EnableAPIDocs,
+		Auth:                 authService,
+		Wallet:               wallet.NewService(postgres.NewWalletRepository(pool)),
+		AccessTokens:         tokens,
+		RateLimiter:          ratelimit.NewLimiter(redisClient),
+		Idempotency:          idempotency.NewStore(redisClient),
+		TrustedProxies:       cfg.TrustedProxies,
+		SecureCookies:        cfg.IsProduction(),
+		EnableAPIDocs:        cfg.EnableAPIDocs,
+		EnableSimulatedTopup: cfg.EnableSimulatedTopup,
 	})
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)

@@ -31,6 +31,10 @@ type fakeWalletService struct {
 	transfer      domain.Transfer
 	gotTransfer   wallet.TransferInput
 	transferCalls int
+
+	topup      domain.SimulatedTopup
+	gotTopup   wallet.SimulatedTopupInput
+	topupCalls int
 }
 
 func (f *fakeWalletService) GetWallet(_ context.Context, userID uuid.UUID) (domain.Wallet, error) {
@@ -46,6 +50,15 @@ func (f *fakeWalletService) Transfer(_ context.Context, in wallet.TransferInput)
 		return domain.Transfer{}, f.err
 	}
 	return f.transfer, nil
+}
+
+func (f *fakeWalletService) SimulatedTopup(_ context.Context, in wallet.SimulatedTopupInput) (domain.SimulatedTopup, error) {
+	f.topupCalls++
+	f.gotTopup = in
+	if f.err != nil {
+		return domain.SimulatedTopup{}, f.err
+	}
+	return f.topup, nil
 }
 
 func TestGetWallet(t *testing.T) {

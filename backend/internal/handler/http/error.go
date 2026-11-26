@@ -36,6 +36,9 @@ const (
 // token masih sah, tapi sesinya tidak berguna lagi, jadi client harus login ulang.
 const messageSessionInvalid = "Sesi tidak valid, silakan login ulang"
 
+// messageInvalidMoney dipakai setiap route yang menerima nominal uang (transfer, top-up).
+const messageInvalidMoney = `Nominal harus angka rupiah tanpa tanda dan pemisah ribuan, maksimal dua desimal, mis. "50000.00"`
+
 // messageSessionExpired sengaja sama untuk cookie kosong, token tidak dikenal, kedaluwarsa,
 // dan token yang dipakai ulang: client cukup tahu harus login ulang.
 const messageSessionExpired = "Sesi tidak valid atau sudah berakhir, silakan login ulang"

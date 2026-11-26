@@ -19,6 +19,7 @@ import (
 type WalletService interface {
 	GetWallet(ctx context.Context, userID uuid.UUID) (domain.Wallet, error)
 	Transfer(ctx context.Context, in wallet.TransferInput) (domain.Transfer, error)
+	SimulatedTopup(ctx context.Context, in wallet.SimulatedTopupInput) (domain.SimulatedTopup, error)
 }
 
 // currencyIDR adalah satu-satunya mata uang PayWaySim. Tetap dikirim di response, supaya
@@ -192,8 +193,7 @@ func (h *walletHandler) transfer(c *gin.Context) {
 func writeTransferError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidMoney):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			`Nominal harus angka rupiah tanpa tanda dan pemisah ribuan, maksimal dua desimal, mis. "50000.00"`)
+		writeError(c, http.StatusBadRequest, codeValidationError, messageInvalidMoney)
 	case errors.Is(err, domain.ErrInvalidAmount):
 		writeError(c, http.StatusBadRequest, codeValidationError, "Nominal transfer harus lebih dari nol")
 	case errors.Is(err, domain.ErrRecipientNotFound):

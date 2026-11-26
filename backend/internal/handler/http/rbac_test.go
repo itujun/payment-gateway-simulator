@@ -69,6 +69,11 @@ var routePolicy = map[string]policy{
 		limits:      limited("transfer-user"),
 		idempotency: "wallet-transfer",
 	},
+	"POST /api/v1/wallet/topup/simulated": {
+		roles:       []domain.Role{domain.RoleUser},
+		limits:      limited("topup-simulated-user"),
+		idempotency: "wallet-topup-simulated",
+	},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -279,7 +284,8 @@ func (denyAll) Allow(context.Context, ratelimit.Rule, string) (ratelimit.Result,
 
 // newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route,
 // rate limit, dan idempotency-nya, jadi hasil handler di belakangnya tidak penting. Semua fitur
-// opsional dinyalakan (mis. EnableAPIDocs), supaya route-nya juga wajib tercatat di routePolicy.
+// opsional dinyalakan (EnableAPIDocs, EnableSimulatedTopup), supaya route-nya juga wajib
+// tercatat di routePolicy.
 func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Limiter) *gin.Engine {
 	t.Helper()
 	return newPolicyRouterWith(t, tokens, limiter, alwaysStart{})
@@ -289,12 +295,13 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router, err := NewRouter(zap.NewNop(), Dependencies{
-		Auth:          &fakeAuthService{},
-		Wallet:        &fakeWalletService{},
-		AccessTokens:  tokens,
-		RateLimiter:   limiter,
-		Idempotency:   store,
-		EnableAPIDocs: true,
+		Auth:                 &fakeAuthService{},
+		Wallet:               &fakeWalletService{},
+		AccessTokens:         tokens,
+		RateLimiter:          limiter,
+		Idempotency:          store,
+		EnableAPIDocs:        true,
+		EnableSimulatedTopup: true,
 	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

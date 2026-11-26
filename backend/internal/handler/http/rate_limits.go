@@ -29,4 +29,8 @@ var (
 	// PaySim). Retry dengan Idempotency-Key yang sama ikut menghabiskan jatah, karena dihitung
 	// sebelum catatan idempotency dibaca.
 	ruleTransferUser = ratelimit.Rule{Name: "transfer-user", Limit: 20, Period: time.Minute}
+	// Top-up simulasi menambah saldo tanpa pembayaran, jadi jatahnya paling ketat di antara
+	// route wallet (angka sama dengan PaySim). Ini satu-satunya rem penyalahgunaan, karena
+	// saldo hasil top-up simulasi tidak dibatasi.
+	ruleTopupSimulatedUser = ratelimit.Rule{Name: "topup-simulated-user", Limit: 10, Period: time.Minute}
 )

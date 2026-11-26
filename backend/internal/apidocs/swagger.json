@@ -489,6 +489,136 @@
                 }
             }
         },
+        "/wallet/topup/simulated": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds balance to the caller's wallet without any payment. This is a demo fallback for when Midtrans Sandbox is unavailable,\nand the route only exists when ENABLE_SIMULATED_TOPUP=true (otherwise 404 NOT_FOUND).\nThe amount must be whole rupiah between 10000 and 10000000, e.g. \"50000\" or \"50000.00\".\nA retry with the same Idempotency-Key and body replays the stored 201 or 422 response instead of adding balance again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Simulated instant top-up (demo only)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Unique per top-up intent, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Top-up amount",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SimulatedTopupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/SimulatedTopup"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "NOT_FOUND (ENABLE_SIMULATED_TOPUP is off)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "BALANCE_LIMIT_EXCEEDED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/wallet/transfer": {
             "post": {
                 "security": [
@@ -787,6 +917,59 @@
                 "password": {
                     "type": "string",
                     "example": "rahasia123"
+                }
+            }
+        },
+        "SimulatedTopup": {
+            "type": "object",
+            "required": [
+                "amount",
+                "balance_after",
+                "created_at",
+                "currency",
+                "reference_id",
+                "wallet_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "balance_after": {
+                    "description": "BalanceAfter adalah saldo wallet tepat setelah top-up ini.",
+                    "type": "string",
+                    "example": "150000.50"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "wallet_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "SimulatedTopupRequest": {
+            "type": "object",
+            "required": [
+                "amount"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000"
                 }
             }
         },

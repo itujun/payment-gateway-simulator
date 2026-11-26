@@ -19,10 +19,13 @@ const apiPrefix = "/api/v1"
 // (beberapa KB), tapi cukup kecil supaya body raksasa tidak menghabiskan memori server.
 const maxBodyBytes = 1 << 20
 
-// endpointWalletTransfer adalah nama endpoint di key idempotency. Nama ini ikut membentuk
+// endpointWallet* adalah nama endpoint di key idempotency. Nama ini ikut membentuk
 // reference_id yang tersimpan di ledger, jadi jangan diganti setelah dipakai: retry dengan key
 // lama tidak akan dikenali lagi, baik di Redis maupun di database.
-const endpointWalletTransfer = "wallet-transfer"
+const (
+	endpointWalletTransfer       = "wallet-transfer"
+	endpointWalletTopupSimulated = "wallet-topup-simulated"
+)
 
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
@@ -45,6 +48,9 @@ type Dependencies struct {
 	// EnableAPIDocs memasang Swagger UI di /api/docs/. Mati secara default, supaya peta seluruh
 	// API tidak terbuka di production kecuali memang dipilih.
 	EnableAPIDocs bool
+	// EnableSimulatedTopup memasang POST /api/v1/wallet/topup/simulated, jalur cadangan demo
+	// yang menambah saldo tanpa pembayaran. Mati berarti route tidak ada sama sekali (404).
+	EnableSimulatedTopup bool
 }
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
@@ -123,6 +129,12 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		limit(ruleTransferUser, middleware.ByUser),
 		middleware.Idempotency(deps.Idempotency, endpointWalletTransfer, middleware.ByUser),
 		walletHandler.transfer)
+	if deps.EnableSimulatedTopup {
+		walletRoutes.POST("/topup/simulated",
+			limit(ruleTopupSimulatedUser, middleware.ByUser),
+			middleware.Idempotency(deps.Idempotency, endpointWalletTopupSimulated, middleware.ByUser),
+			walletHandler.topupSimulated)
+	}
 
 	return router, nil
 }
