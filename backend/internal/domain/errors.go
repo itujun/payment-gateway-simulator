@@ -20,6 +20,10 @@ var ErrInvalidMoney = errors.New("invalid money format")
 // ErrInvalidAmount berarti nominal pergerakan saldo tidak lebih dari nol.
 var ErrInvalidAmount = errors.New("amount must be positive")
 
+// ErrInvalidTopupAmount berarti nominal top-up bukan rupiah utuh, atau di luar batas top-up
+// (Rp10.000 sampai Rp10.000.000).
+var ErrInvalidTopupAmount = errors.New("top-up amount must be whole rupiah within limits")
+
 // ErrInsufficientBalance berarti saldo tidak cukup untuk dikurangi sebesar nominal.
 var ErrInsufficientBalance = errors.New("insufficient balance")
 

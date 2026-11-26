@@ -1,12 +1,18 @@
-// Package wallet berisi logika bisnis wallet user: melihat saldo, dan transfer (T1.10).
+// Package wallet berisi logika bisnis wallet user: melihat saldo, transfer, dan top-up.
 package wallet
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 )
+
+// errMissingReference berarti operasi yang mengubah saldo dipanggil tanpa ReferenceID. Itu bug
+// penyusunan route (middleware Idempotency tidak terpasang), bukan kesalahan client, jadi handler
+// menjawab 500.
+var errMissingReference = errors.New("wallet: missing reference ID")
 
 // Service menjalankan alur wallet.
 type Service struct {

@@ -20,6 +20,10 @@ type fakeWallets struct {
 	// transferResult dikembalikan Transfer; transferReq nil berarti Transfer tidak dipanggil.
 	transferResult domain.Transfer
 	transferReq    *domain.TransferRequest
+
+	// topupResult dikembalikan SimulatedTopup; topupReq nil berarti SimulatedTopup tidak dipanggil.
+	topupResult domain.SimulatedTopup
+	topupReq    *domain.SimulatedTopupRequest
 }
 
 func (f *fakeWallets) GetWalletByUserID(_ context.Context, userID uuid.UUID) (domain.Wallet, error) {
@@ -41,9 +45,12 @@ func (f *fakeWallets) Transfer(_ context.Context, req domain.TransferRequest) (d
 	return f.transferResult, nil
 }
 
-// SimulatedTopup belum dipakai usecase (T1.16b); ada supaya fakeWallets memenuhi interface.
-func (f *fakeWallets) SimulatedTopup(context.Context, domain.SimulatedTopupRequest) (domain.SimulatedTopup, error) {
-	return domain.SimulatedTopup{}, errors.New("fakeWallets: SimulatedTopup not implemented")
+func (f *fakeWallets) SimulatedTopup(_ context.Context, req domain.SimulatedTopupRequest) (domain.SimulatedTopup, error) {
+	f.topupReq = &req
+	if f.err != nil {
+		return domain.SimulatedTopup{}, f.err
+	}
+	return f.topupResult, nil
 }
 
 func TestGetWallet(t *testing.T) {

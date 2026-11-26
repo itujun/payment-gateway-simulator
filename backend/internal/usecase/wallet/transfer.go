@@ -2,15 +2,10 @@ package wallet
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 )
-
-// errMissingReference berarti transfer dipanggil tanpa ReferenceID. Itu bug penyusunan route
-// (middleware Idempotency tidak terpasang), bukan kesalahan client, jadi handler menjawab 500.
-var errMissingReference = errors.New("wallet: transfer without reference ID")
 
 // TransferInput adalah permintaan transfer dari handler. Amount masih berupa teks dari client,
 // mis. "50000.50"; Service yang membacanya menjadi Money.
