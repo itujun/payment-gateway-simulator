@@ -61,3 +61,23 @@ type Transaction struct {
 	ReferenceID uuid.UUID
 	CreatedAt   time.Time
 }
+
+// TransactionCursor adalah posisi satu baris dalam urutan riwayat (created_at, lalu id, menurun).
+// ID ikut dipakai karena beberapa baris bisa punya created_at yang sama.
+type TransactionCursor struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// TransactionFilter memilih baris riwayat milik satu pemilik. Field kosong berarti tidak dibatasi.
+type TransactionFilter struct {
+	// Types kosong berarti semua jenis.
+	Types []TransactionType
+	// From inklusif dan To eksklusif: [From, To).
+	From *time.Time
+	To   *time.Time
+	// Cursor nil berarti halaman pertama. Selain itu hanya baris yang lebih lama dari Cursor.
+	Cursor *TransactionCursor
+	// Limit adalah jumlah baris maksimal, selalu lebih dari nol.
+	Limit int
+}

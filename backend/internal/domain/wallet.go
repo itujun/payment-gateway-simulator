@@ -71,4 +71,9 @@ type WalletRepository interface {
 	//   - ErrInvalidAmount, ErrBalanceLimitExceeded: dari Credit.
 	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk operasi dengan isi berbeda.
 	SimulatedTopup(ctx context.Context, req SimulatedTopupRequest) (SimulatedTopup, error)
+
+	// ListWalletTransactions mengambil paling banyak f.Limit baris ledger milik walletID yang lolos
+	// filter f, terbaru lebih dulu (created_at, lalu id, menurun). Wallet yang tidak ada menghasilkan
+	// slice kosong, bukan error: pemanggil yang memastikan walletID milik user yang meminta.
+	ListWalletTransactions(ctx context.Context, walletID uuid.UUID, f TransactionFilter) ([]Transaction, error)
 }

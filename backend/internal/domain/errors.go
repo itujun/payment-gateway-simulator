@@ -46,3 +46,15 @@ var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 // ErrRefreshTokenReused berarti refresh token yang sudah dicabut dipakai lagi.
 // Pemilik asli tidak pernah melakukan ini, jadi token itu kemungkinan besar dicuri.
 var ErrRefreshTokenReused = errors.New("refresh token reused")
+
+// ErrInvalidTransactionType berarti filter riwayat memuat jenis transaksi yang tidak dikenal.
+var ErrInvalidTransactionType = errors.New("invalid transaction type")
+
+// ErrInvalidTimeRange berarti batas waktu riwayat bukan timestamp RFC3339, atau from tidak sebelum to.
+var ErrInvalidTimeRange = errors.New("invalid time range")
+
+// ErrInvalidPageLimit berarti jumlah baris per halaman bukan bilangan bulat dalam batas yang diizinkan.
+var ErrInvalidPageLimit = errors.New("invalid page limit")
+
+// ErrInvalidCursor berarti cursor halaman rusak atau bukan buatan server.
+var ErrInvalidCursor = errors.New("invalid cursor")

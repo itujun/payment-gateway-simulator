@@ -24,6 +24,12 @@ type fakeWallets struct {
 	// topupResult dikembalikan SimulatedTopup; topupReq nil berarti SimulatedTopup tidak dipanggil.
 	topupResult domain.SimulatedTopup
 	topupReq    *domain.SimulatedTopupRequest
+
+	// listResult dikembalikan ListWalletTransactions; listFilter nil berarti tidak dipanggil.
+	listResult   []domain.Transaction
+	listErr      error
+	listWalletID uuid.UUID
+	listFilter   *domain.TransactionFilter
 }
 
 func (f *fakeWallets) GetWalletByUserID(_ context.Context, userID uuid.UUID) (domain.Wallet, error) {
@@ -51,6 +57,15 @@ func (f *fakeWallets) SimulatedTopup(_ context.Context, req domain.SimulatedTopu
 		return domain.SimulatedTopup{}, f.err
 	}
 	return f.topupResult, nil
+}
+
+func (f *fakeWallets) ListWalletTransactions(_ context.Context, walletID uuid.UUID, filter domain.TransactionFilter) ([]domain.Transaction, error) {
+	f.listWalletID = walletID
+	f.listFilter = &filter
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.listResult, nil
 }
 
 func TestGetWallet(t *testing.T) {

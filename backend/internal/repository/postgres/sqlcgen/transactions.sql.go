@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -60,6 +61,75 @@ ORDER BY type
 // sudah tercatat (backstop idempotency).
 func (q *Queries) ListTransactionsByReference(ctx context.Context, referenceID uuid.UUID) ([]Transaction, error) {
 	rows, err := q.db.Query(ctx, listTransactionsByReference, referenceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Transaction
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.WalletID,
+			&i.MerchantID,
+			&i.Type,
+			&i.Amount,
+			&i.BalanceAfter,
+			&i.ReferenceID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWalletTransactions = `-- name: ListWalletTransactions :many
+SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at
+FROM transactions
+WHERE wallet_id = $1::uuid
+  AND ($2::text[] IS NULL OR type = ANY ($2::text[]))
+  AND created_at >= COALESCE($3::timestamptz, '-infinity')
+  AND created_at < COALESCE($4::timestamptz, 'infinity')
+  -- Keyset (cursor): hanya baris yang urutannya sesudah baris terakhir halaman sebelumnya.
+  -- Baris pertama memberi index batas atas; baris kedua memutus seri created_at yang sama lewat id.
+  AND created_at <= COALESCE($5::timestamptz, 'infinity')
+  AND (created_at, id) < (
+      COALESCE($5::timestamptz, 'infinity'),
+      COALESCE($6::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT $7
+`
+
+type ListWalletTransactionsParams struct {
+	WalletID        uuid.UUID
+	Types           []string
+	CreatedFrom     *time.Time
+	CreatedTo       *time.Time
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+// Satu halaman riwayat wallet, terbaru lebih dulu. Parameter NULL berarti tidak dibatasi.
+// Batas waktu memakai COALESCE, bukan "$x IS NULL OR ...": dengan OR, PostgreSQL tidak bisa memakai
+// batas itu untuk melompat di index idx_transactions_wallet_id saat prepared statement memakai plan
+// generik, sehingga halaman yang jauh tetap membaca semua baris yang lebih baru.
+func (q *Queries) ListWalletTransactions(ctx context.Context, arg ListWalletTransactionsParams) ([]Transaction, error) {
+	rows, err := q.db.Query(ctx, listWalletTransactions,
+		arg.WalletID,
+		arg.Types,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
