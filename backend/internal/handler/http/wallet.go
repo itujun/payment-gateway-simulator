@@ -20,6 +20,7 @@ type WalletService interface {
 	GetWallet(ctx context.Context, userID uuid.UUID) (domain.Wallet, error)
 	Transfer(ctx context.Context, in wallet.TransferInput) (domain.Transfer, error)
 	SimulatedTopup(ctx context.Context, in wallet.SimulatedTopupInput) (domain.SimulatedTopup, error)
+	ListTransactions(ctx context.Context, in wallet.ListTransactionsInput) (wallet.TransactionPage, error)
 }
 
 // currencyIDR adalah satu-satunya mata uang PayWaySim. Tetap dikirim di response, supaya

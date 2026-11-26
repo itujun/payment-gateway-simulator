@@ -23,7 +23,8 @@ var (
 	// Rule sendiri, supaya jatah refresh yang habis tidak menghalangi logout.
 	ruleLogoutIP = ratelimit.Rule{Name: "logout-ip", Limit: 20, Period: time.Minute}
 	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
-	// /me dan /wallet berbagi jatah ini: keduanya dipanggil bersamaan saat halaman dibuka.
+	// /me, /wallet, dan /wallet/transactions berbagi jatah ini: ketiganya dipanggil saat halaman
+	// wallet dibuka, lalu riwayat dimuat satu halaman per scroll.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
 	// Transfer mengunci dua baris wallet di database, jadi dibatasi per user (angka sama dengan
 	// PaySim). Retry dengan Idempotency-Key yang sama ikut menghabiskan jatah, karena dihitung

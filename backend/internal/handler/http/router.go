@@ -124,6 +124,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	walletHandler := &walletHandler{wallets: deps.Wallet}
 	walletRoutes := protected.Group("/wallet", middleware.RequireRole(domain.RoleUser))
 	walletRoutes.GET("", limit(ruleUserRead, middleware.ByUser), walletHandler.get)
+	walletRoutes.GET("/transactions", limit(ruleUserRead, middleware.ByUser), walletHandler.listTransactions)
 	// Idempotency setelah rate limit: request yang jatahnya habis tidak membuat catatan di Redis.
 	walletRoutes.POST("/transfer",
 		limit(ruleTransferUser, middleware.ByUser),

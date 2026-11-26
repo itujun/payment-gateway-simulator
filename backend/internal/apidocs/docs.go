@@ -626,6 +626,118 @@ const docTemplate = `{
                 }
             }
         },
+        "/wallet/transactions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the caller's ledger entries, newest first, one page at a time.\nTo get the next page, send next_cursor from the previous page as cursor (keep the same filters). next_cursor is null on the last page.\nAmounts are decimal strings; direction is credit when the entry added balance and debit when it removed balance.\nURL-encode from and to: a \"+\" in a time zone must be sent as %2B, otherwise it arrives as a space and is rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Wallet transaction history",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "topup",
+                                "topup_simulated",
+                                "transfer_in",
+                                "transfer_out",
+                                "payment_in",
+                                "payment_out",
+                                "refund_in",
+                                "refund_out"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by type; repeat to match any of several, e.g. type=transfer_in\u0026type=transfer_out",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Inclusive lower bound, RFC3339 with time zone, e.g. 2026-11-01T00:00:00+07:00",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Exclusive upper bound, RFC3339 with time zone, e.g. 2026-12-01T00:00:00+07:00",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Entries per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page; omit for the first page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TransactionPage"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/wallet/transfer": {
             "post": {
                 "security": [
@@ -977,6 +1089,94 @@ const docTemplate = `{
                 "amount": {
                     "type": "string",
                     "example": "50000"
+                }
+            }
+        },
+        "Transaction": {
+            "type": "object",
+            "required": [
+                "amount",
+                "balance_after",
+                "created_at",
+                "currency",
+                "direction",
+                "id",
+                "reference_id",
+                "type"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "balance_after": {
+                    "description": "BalanceAfter adalah saldo wallet tepat setelah baris ini.",
+                    "type": "string",
+                    "example": "100000.50"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "credit",
+                        "debit"
+                    ],
+                    "example": "debit"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "reference_id": {
+                    "description": "ReferenceID sama dengan reference_id di struk transfer atau top-up yang membuat baris ini.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "topup",
+                        "topup_simulated",
+                        "transfer_in",
+                        "transfer_out",
+                        "payment_in",
+                        "payment_out",
+                        "refund_in",
+                        "refund_out"
+                    ],
+                    "example": "transfer_out"
+                }
+            }
+        },
+        "TransactionPage": {
+            "type": "object",
+            "required": [
+                "data",
+                "next_cursor"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Transaction"
+                    }
+                },
+                "next_cursor": {
+                    "description": "NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "MjAyNi0xMS0yNlQwMzoxMjozMC40ODEyWl8wMTlhY2IyZC0yZjQ3LTdlODgtOTM4Mi03ZTZmNWE0YjMzYjM"
                 }
             }
         },

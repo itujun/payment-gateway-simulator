@@ -63,6 +63,7 @@ var routePolicy = map[string]policy{
 	"POST /api/v1/auth/logout":            {limits: limited("logout-ip")},
 	"GET /api/v1/me":                      {roles: allRoles, limits: limited("user-read")},
 	"GET /api/v1/wallet":                  {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
+	"GET /api/v1/wallet/transactions":     {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
 	"GET /api/docs/*any":                  {limits: exemptLimit("halaman dokumentasi statis, hanya ada bila ENABLE_API_DOCS=true")},
 	"POST /api/v1/wallet/transfer": {
 		roles:       []domain.Role{domain.RoleUser},
