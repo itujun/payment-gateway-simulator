@@ -50,7 +50,7 @@ func TestTransferFlow(t *testing.T) {
 		t.Error("first transfer is marked as replayed")
 	}
 	receipt := decode[flowTransfer](t, first)
-	wantReference := referenceFor(budi, "budi-1")
+	wantReference := referenceFor(budi, "wallet-transfer", "budi-1")
 	if receipt.ReferenceID != wantReference || receipt.FromWalletID != budi.walletID ||
 		receipt.ToWalletID != sari.walletID || receipt.Amount != "25000.50" ||
 		receipt.BalanceAfter != "74999.50" || receipt.Currency != "IDR" {
@@ -90,7 +90,7 @@ func TestTransferFlow(t *testing.T) {
 	if rec.Header().Get("Idempotent-Replayed") != "true" {
 		t.Error("422 retry is not replayed")
 	}
-	flow.expectLedgerRows(referenceFor(budi, "budi-2"), 0)
+	flow.expectLedgerRows(referenceFor(budi, "wallet-transfer", "budi-2"), 0)
 
 	// 5. Wallet tujuan tidak ada: 404 tidak disimpan, jadi key yang sama boleh dipakai
 	// lagi setelah wallet tujuan diperbaiki.
@@ -115,19 +115,67 @@ func TestTransferFlow_ConcurrentSameKey(t *testing.T) {
 	flow.setBalance(budi, "100000.00")
 	body := `{"to_wallet_id":"` + sari.walletID + `","amount":"10000.00"}`
 
-	const n = 10
+	recs := sendTogether(10, func() *httptest.ResponseRecorder {
+		return flow.sendTransfer(budi, "budi-twin", body)
+	})
+	expectProcessedOnce(t, recs)
+	flow.expectBalances(budi, "90000.00", sari, "10000.00")
+	flow.expectLedgerRows(referenceFor(budi, "wallet-transfer", "budi-twin"), 2)
+}
+
+// Catatan Redis bisa hilang (restart tanpa persistence, eviction). reference_id di ledger tetap
+// mencegah uang berpindah dua kali untuk key yang sama.
+func TestTransferFlow_LedgerBackstop(t *testing.T) {
+	flow := newAuthFlow(t)
+	budi := flow.party("budi@example.com")
+	sari := flow.party("sari@example.com")
+	flow.setBalance(budi, "100000.00")
+	body := `{"to_wallet_id":"` + sari.walletID + `","amount":"30000.00"}`
+
+	first := flow.sendTransfer(budi, "budi-1", body)
+	flow.expect(first, http.StatusCreated, "first transfer")
+
+	// 1. Redis lupa, isi sama: handler jalan lagi, repository mengembalikan transfer lama.
+	flow.forgetIdempotencyKey(budi, "wallet-transfer", "budi-1")
+	rec := flow.sendTransfer(budi, "budi-1", body)
+	flow.expect(rec, http.StatusCreated, "retry after Redis lost the key")
+	if rec.Header().Get("Idempotent-Replayed") != "" {
+		t.Error("response came from Redis, but the key was deleted")
+	}
+	if got, want := decode[flowTransfer](t, rec), decode[flowTransfer](t, first); got != want {
+		t.Errorf("transfer = %+v, want the first transfer %+v", got, want)
+	}
+	flow.expectBalances(budi, "70000.00", sari, "30000.00")
+	flow.expectLedgerRows(referenceFor(budi, "wallet-transfer", "budi-1"), 2)
+
+	// 2. Redis lupa, isi beda: ledger menolak dengan jawaban yang sama seperti middleware.
+	flow.forgetIdempotencyKey(budi, "wallet-transfer", "budi-1")
+	rec = flow.sendTransfer(budi, "budi-1", `{"to_wallet_id":"`+sari.walletID+`","amount":"1.00"}`)
+	flow.expectRejected(rec, http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", "reused key caught by the ledger")
+	flow.expectBalances(budi, "70000.00", sari, "30000.00")
+}
+
+// sendTogether menjalankan send n kali bersamaan: semua goroutine menunggu aba-aba yang sama,
+// supaya request benar-benar berebut di middleware Idempotency.
+func sendTogether(n int, send func() *httptest.ResponseRecorder) []*httptest.ResponseRecorder {
 	recs := make([]*httptest.ResponseRecorder, n)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
 			<-start
-			recs[i] = flow.sendTransfer(budi, "budi-twin", body)
+			recs[i] = send()
 		})
 	}
 	close(start)
 	wg.Wait()
+	return recs
+}
 
+// expectProcessedOnce memeriksa hasil request kembar: tepat satu diproses handler (201 tanpa
+// Idempotent-Replayed), sisanya 409 IDEMPOTENCY_IN_PROGRESS + Retry-After atau 201 yang diputar ulang.
+func expectProcessedOnce(t *testing.T, recs []*httptest.ResponseRecorder) {
+	t.Helper()
 	var processed, inProgress, replayed int
 	for i, rec := range recs {
 		switch {
@@ -148,40 +196,6 @@ func TestTransferFlow_ConcurrentSameKey(t *testing.T) {
 	if processed != 1 {
 		t.Errorf("handler processed %d requests, want exactly 1", processed)
 	}
-	flow.expectBalances(budi, "90000.00", sari, "10000.00")
-	flow.expectLedgerRows(referenceFor(budi, "budi-twin"), 2)
-}
-
-// Catatan Redis bisa hilang (restart tanpa persistence, eviction). reference_id di ledger tetap
-// mencegah uang berpindah dua kali untuk key yang sama.
-func TestTransferFlow_LedgerBackstop(t *testing.T) {
-	flow := newAuthFlow(t)
-	budi := flow.party("budi@example.com")
-	sari := flow.party("sari@example.com")
-	flow.setBalance(budi, "100000.00")
-	body := `{"to_wallet_id":"` + sari.walletID + `","amount":"30000.00"}`
-
-	first := flow.sendTransfer(budi, "budi-1", body)
-	flow.expect(first, http.StatusCreated, "first transfer")
-
-	// 1. Redis lupa, isi sama: handler jalan lagi, repository mengembalikan transfer lama.
-	flow.forgetIdempotencyKey(budi, "budi-1")
-	rec := flow.sendTransfer(budi, "budi-1", body)
-	flow.expect(rec, http.StatusCreated, "retry after Redis lost the key")
-	if rec.Header().Get("Idempotent-Replayed") != "" {
-		t.Error("response came from Redis, but the key was deleted")
-	}
-	if got, want := decode[flowTransfer](t, rec), decode[flowTransfer](t, first); got != want {
-		t.Errorf("transfer = %+v, want the first transfer %+v", got, want)
-	}
-	flow.expectBalances(budi, "70000.00", sari, "30000.00")
-	flow.expectLedgerRows(referenceFor(budi, "budi-1"), 2)
-
-	// 2. Redis lupa, isi beda: ledger menolak dengan jawaban yang sama seperti middleware.
-	flow.forgetIdempotencyKey(budi, "budi-1")
-	rec = flow.sendTransfer(budi, "budi-1", `{"to_wallet_id":"`+sari.walletID+`","amount":"1.00"}`)
-	flow.expectRejected(rec, http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", "reused key caught by the ledger")
-	flow.expectBalances(budi, "70000.00", sari, "30000.00")
 }
 
 // party mendaftarkan user, login, dan membaca ID wallet-nya.
@@ -192,7 +206,8 @@ func (f authFlow) party(email string) transferParty {
 	return transferParty{userID: user.ID, access: session.access, walletID: f.wallet(session.access).ID}
 }
 
-// setBalance mengisi saldo langsung di database, karena top-up belum ada.
+// setBalance mengisi saldo langsung di database. Lebih cepat daripada top-up, dan bisa mengisi
+// nominal bersen yang ditolak aturan top-up.
 func (f authFlow) setBalance(p transferParty, balance string) {
 	f.t.Helper()
 	if _, err := f.pool.Exec(f.t.Context(), "UPDATE wallets SET balance = $1 WHERE id = $2", balance, p.walletID); err != nil {
@@ -215,11 +230,15 @@ func (f authFlow) sendTransfer(from transferParty, idempotencyKey, body string) 
 // expectBalances membaca kedua saldo lewat GET /wallet milik masing-masing user.
 func (f authFlow) expectBalances(a transferParty, wantA string, b transferParty, wantB string) {
 	f.t.Helper()
-	if got := f.wallet(a.access).Balance; got != wantA {
-		f.t.Errorf("balance of %s = %s, want %s", a.walletID, got, wantA)
-	}
-	if got := f.wallet(b.access).Balance; got != wantB {
-		f.t.Errorf("balance of %s = %s, want %s", b.walletID, got, wantB)
+	f.expectBalance(a, wantA)
+	f.expectBalance(b, wantB)
+}
+
+// expectBalance membaca saldo satu user lewat GET /wallet miliknya.
+func (f authFlow) expectBalance(p transferParty, want string) {
+	f.t.Helper()
+	if got := f.wallet(p.access).Balance; got != want {
+		f.t.Errorf("balance of %s = %s, want %s", p.walletID, got, want)
 	}
 }
 
@@ -238,9 +257,9 @@ func (f authFlow) expectLedgerRows(referenceID string, want int) {
 
 // forgetIdempotencyKey menghapus catatan idempotency langsung di Redis, seperti Redis yang
 // kehilangan data. Format key ditulis sebagai teks supaya perubahan format ketahuan.
-func (f authFlow) forgetIdempotencyKey(p transferParty, value string) {
+func (f authFlow) forgetIdempotencyKey(p transferParty, endpoint, value string) {
 	f.t.Helper()
-	key := "idempotency:" + p.userID + ":wallet-transfer:" + value
+	key := "idempotency:" + p.userID + ":" + endpoint + ":" + value
 	deleted, err := testredis.Client(f.t).Del(f.t.Context(), key).Result()
 	if err != nil {
 		f.t.Fatalf("delete idempotency key: %v", err)
@@ -250,7 +269,8 @@ func (f authFlow) forgetIdempotencyKey(p transferParty, value string) {
 	}
 }
 
-// referenceFor menghitung reference_id yang diharapkan untuk key milik user ini.
-func referenceFor(p transferParty, value string) string {
-	return idempotency.Key{Subject: p.userID, Endpoint: "wallet-transfer", Value: value}.ReferenceID().String()
+// referenceFor menghitung reference_id yang diharapkan untuk key milik user ini di endpoint
+// tertentu. Nama endpoint ditulis sebagai teks oleh pemanggil, bukan konstanta router.
+func referenceFor(p transferParty, endpoint, value string) string {
+	return idempotency.Key{Subject: p.userID, Endpoint: endpoint, Value: value}.ReferenceID().String()
 }

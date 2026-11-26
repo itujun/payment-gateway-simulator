@@ -203,6 +203,8 @@ func newAuthFlow(t *testing.T) authFlow {
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},
 		Idempotency:  idempotency.NewStore(testredis.Client(t)),
+		// Sama dengan .env.example dan compose dev, supaya alur top-up simulasi bisa diuji.
+		EnableSimulatedTopup: true,
 	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

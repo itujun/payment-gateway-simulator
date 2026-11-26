@@ -54,7 +54,7 @@ curl http://localhost:8080/api/v1/health   # {"status":"OK"}, the process is run
 curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL and Redis are reachable
 ```
 
-The interactive API docs (Swagger UI) are at <http://localhost:8080/api/docs/>. Log in through `POST /auth/login`, then paste `Bearer <access_token>` into **Authorize** to try routes that need a login.
+The interactive API docs (Swagger UI) are at <http://localhost:8080/api/docs/>. Log in through `POST /auth/login`, then paste `Bearer <access_token>` into **Authorize** to try routes that need a login. To give a new wallet some balance, log in as a `user` and call `POST /wallet/topup/simulated` with an `Idempotency-Key` header and a body such as `{"amount":"50000"}` (needs `ENABLE_SIMULATED_TOPUP=true`).
 
 To see the frontend, start the dev server (it proxies `/api` to port 8080):
 
@@ -122,6 +122,7 @@ The API reads its configuration from environment variables and refuses to start 
 | `JWT_SECRET` | HMAC key (base64 of 32 bytes) that signs login access tokens. Must differ from `WEBHOOK_SECRET_ENCRYPTION_KEY`; generate a new one for production the same way |
 | `TRUSTED_PROXIES` | Optional. Comma-separated IPs or CIDRs of reverse proxies (e.g. Caddy) allowed to pass the real client IP via `X-Forwarded-For`. Empty means none: the client IP comes from the connection, so it cannot be spoofed with a header. `/0` is rejected |
 | `ENABLE_API_DOCS` | Optional, `true` or `false` (default). Serves Swagger UI at `/api/docs/`. On in `.env.example` and compose for local work; keep it off in production unless the docs should be public |
+| `ENABLE_SIMULATED_TOPUP` | Optional, `true` or `false` (default). Adds `POST /wallet/topup/simulated`, which adds balance to the caller's wallet without any payment (whole rupiah, Rp10,000 to Rp10,000,000, 10 per minute per user). A demo fallback for when Midtrans Sandbox is unavailable; when off, the route does not exist (404). On in `.env.example` and compose for local work |
 
 ## Troubleshooting
 
