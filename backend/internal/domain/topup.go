@@ -37,7 +37,8 @@ const (
 	TopupPending TopupStatus = "pending"
 	// TopupPaid: pembayaran terverifikasi dan saldo sudah bertambah.
 	TopupPaid TopupStatus = "paid"
-	// TopupFailed: sesi pembayaran gagal dibuat di Midtrans, jadi top-up tidak bisa dibayar.
+	// TopupFailed: sesi pembayaran gagal dibuat di Midtrans, atau Midtrans menyatakan
+	// pembayarannya ditolak, dibatalkan, atau gagal. Tidak ada uang yang masuk.
 	TopupFailed TopupStatus = "failed"
 	// TopupExpired: batas waktu bayar lewat tanpa pembayaran.
 	TopupExpired TopupStatus = "expired"
@@ -78,9 +79,18 @@ type TopupRepository interface {
 	// tidak ada atau statusnya sudah bukan pending.
 	AttachPaymentSession(ctx context.Context, id uuid.UUID, session PaymentSession) error
 
-	// MarkTopupFailed menandai top-up id gagal karena sesi Snap tidak bisa dibuat.
-	// ErrTopupNotPending bila top-up tidak ada atau statusnya sudah bukan pending.
+	// MarkTopupFailed menandai top-up id gagal: sesi Snap tidak bisa dibuat, atau Midtrans
+	// menyatakan pembayarannya gagal. ErrTopupNotPending bila top-up tidak ada atau statusnya
+	// sudah bukan pending.
 	MarkTopupFailed(ctx context.Context, id uuid.UUID) error
+
+	// MarkTopupExpired menandai top-up id kedaluwarsa. ErrTopupNotPending bila top-up tidak ada
+	// atau statusnya sudah bukan pending.
+	MarkTopupExpired(ctx context.Context, id uuid.UUID) error
+
+	// GetTopupByOrderID mengembalikan top-up dengan order ID gateway tersebut, atau
+	// ErrTopupNotFound.
+	GetTopupByOrderID(ctx context.Context, orderID string) (Topup, error)
 }
 
 // PaymentSessionRequest adalah permintaan membuat sesi pembayaran untuk satu top-up.
@@ -129,9 +139,19 @@ type PaymentStatus struct {
 	GatewayStatus string
 }
 
-// PaymentGateway membuat sesi pembayaran di gateway pembayaran (Midtrans Snap).
+// PaymentGateway adalah gateway pembayaran (Midtrans): membuat sesi pembayaran, memverifikasi
+// notifikasinya, dan menjawab status pembayaran.
 type PaymentGateway interface {
 	// CreatePaymentSession membuat sesi pembayaran untuk req. Semua kegagalan dari sisi gateway
 	// (timeout, ditolak, response rusak) dibungkus ErrPaymentGatewayUnavailable.
 	CreatePaymentSession(ctx context.Context, req PaymentSessionRequest) (PaymentSession, error)
+
+	// VerifyNotification membaca body notifikasi dan memeriksa signature-nya, tanpa jaringan.
+	// ErrInvalidNotification bila body rusak, ErrInvalidNotificationSignature bila palsu.
+	VerifyNotification(body []byte) (PaymentNotification, error)
+
+	// GetPaymentStatus menanyakan status pembayaran orderID langsung ke gateway.
+	// ErrPaymentNotFound bila gateway tidak mengenalnya, ErrPaymentGatewayUnavailable bila gateway
+	// gagal menjawab.
+	GetPaymentStatus(ctx context.Context, orderID string) (PaymentStatus, error)
 }

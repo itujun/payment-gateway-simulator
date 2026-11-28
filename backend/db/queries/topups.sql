@@ -15,7 +15,20 @@ SET snap_token = @snap_token::text, redirect_url = @redirect_url::text, updated_
 WHERE id = @id AND status = 'pending';
 
 -- name: MarkTopupFailed :execrows
--- Dipanggil bila Snap API gagal. Status final (paid, expired) tidak pernah ditimpa.
+-- Dipanggil bila Snap API gagal, atau Midtrans menyatakan pembayaran ditolak, dibatalkan, atau
+-- gagal. Status final (paid, expired) tidak pernah ditimpa.
 UPDATE topups
 SET status = 'failed', updated_at = now()
 WHERE id = $1 AND status = 'pending';
+
+-- name: MarkTopupExpired :execrows
+-- Dipanggil bila Midtrans menyatakan batas bayar lewat. Sama dengan MarkTopupFailed: hanya dari
+-- pending, jadi dua notifikasi bersamaan tidak bisa saling menimpa tanpa lock eksplisit.
+UPDATE topups
+SET status = 'expired', updated_at = now()
+WHERE id = $1 AND status = 'pending';
+
+-- name: GetTopupByOrderID :one
+-- Mencari top-up dari notifikasi Midtrans. Tanpa lock: notifikasi hanya membaca, lalu mengubah
+-- status lewat UPDATE bersyarat di atas (kredit saldo T1.15 memakai lock sendiri).
+SELECT * FROM topups WHERE order_id = $1;

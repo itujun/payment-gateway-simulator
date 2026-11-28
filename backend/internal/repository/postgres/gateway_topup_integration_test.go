@@ -3,9 +3,11 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
@@ -14,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TopupRepository belum dirakit di main.go (T1.13c), jadi kecocokannya dengan interface domain
-// dikunci di sini.
+// Kecocokan TopupRepository dengan interface domain dikunci di sini juga, supaya method baru yang
+// terlewat langsung terlihat di test repository.
 var _ domain.TopupRepository = (*postgres.TopupRepository)(nil)
 
 func TestCreateTopup(t *testing.T) {
@@ -138,49 +140,118 @@ func TestAttachPaymentSession_NotPending(t *testing.T) {
 	})
 }
 
-func TestMarkTopupFailed(t *testing.T) {
-	pool := testdb.New(t)
-	repo := postgres.NewTopupRepository(pool)
-	topup := pendingTopup(t, pool)
-
-	if err := repo.MarkTopupFailed(t.Context(), topup.ID); err != nil {
-		t.Fatalf("MarkTopupFailed: %v", err)
-	}
-	if got := topupRowOf(t, pool, topup.ID); got.status != "failed" {
-		t.Errorf("status = %q, want failed", got.status)
-	}
-	if !queryBool(t, pool, "SELECT updated_at > created_at FROM topups WHERE id = $1", topup.ID) {
-		t.Error("topup updated_at was not set")
-	}
-
-	// Sekali gagal tetap gagal: panggilan kedua tidak mengubah apa pun.
-	if err := repo.MarkTopupFailed(t.Context(), topup.ID); !errors.Is(err, domain.ErrTopupNotPending) {
-		t.Errorf("second call err = %v, want %v", err, domain.ErrTopupNotPending)
-	}
+// closingMarks adalah dua cara menutup top-up pending. Keduanya hanya berlaku dari pending.
+var closingMarks = []struct {
+	name   string
+	status domain.TopupStatus
+	mark   func(*postgres.TopupRepository) func(context.Context, uuid.UUID) error
+}{
+	{"MarkTopupFailed", domain.TopupFailed, func(r *postgres.TopupRepository) func(context.Context, uuid.UUID) error { return r.MarkTopupFailed }},
+	{"MarkTopupExpired", domain.TopupExpired, func(r *postgres.TopupRepository) func(context.Context, uuid.UUID) error { return r.MarkTopupExpired }},
 }
 
-// Status final tidak pernah ditimpa failed, mis. bila notifikasi sukses sudah tiba lebih dulu.
-func TestMarkTopupFailed_NotPending(t *testing.T) {
-	for _, status := range []domain.TopupStatus{domain.TopupPaid, domain.TopupExpired} {
-		t.Run(string(status), func(t *testing.T) {
+func TestMarkTopupClosed(t *testing.T) {
+	for _, m := range closingMarks {
+		t.Run(m.name, func(t *testing.T) {
 			pool := testdb.New(t)
-			repo := postgres.NewTopupRepository(pool)
-			topup := topupWithStatus(t, pool, status)
+			mark := m.mark(postgres.NewTopupRepository(pool))
+			topup := pendingTopup(t, pool)
 
-			if err := repo.MarkTopupFailed(t.Context(), topup.ID); !errors.Is(err, domain.ErrTopupNotPending) {
-				t.Errorf("err = %v, want %v", err, domain.ErrTopupNotPending)
+			if err := mark(t.Context(), topup.ID); err != nil {
+				t.Fatalf("%s: %v", m.name, err)
 			}
-			if got := topupRowOf(t, pool, topup.ID); got.status != string(status) {
-				t.Errorf("status = %q, want %q", got.status, status)
+			if got := topupRowOf(t, pool, topup.ID); got.status != string(m.status) {
+				t.Errorf("status = %q, want %q", got.status, m.status)
+			}
+			if !queryBool(t, pool, "SELECT updated_at > created_at FROM topups WHERE id = $1", topup.ID) {
+				t.Error("topup updated_at was not set")
+			}
+
+			// Sekali ditutup tetap ditutup: panggilan kedua tidak mengubah apa pun.
+			if err := mark(t.Context(), topup.ID); !errors.Is(err, domain.ErrTopupNotPending) {
+				t.Errorf("second call err = %v, want %v", err, domain.ErrTopupNotPending)
 			}
 		})
 	}
-	t.Run("unknown topup", func(t *testing.T) {
-		repo := postgres.NewTopupRepository(testdb.New(t))
-		if err := repo.MarkTopupFailed(t.Context(), uuid.New()); !errors.Is(err, domain.ErrTopupNotPending) {
-			t.Errorf("err = %v, want %v", err, domain.ErrTopupNotPending)
+}
+
+// Status final tidak pernah ditimpa, mis. bila notifikasi sukses sudah tiba lebih dulu.
+func TestMarkTopupClosed_NotPending(t *testing.T) {
+	finals := []domain.TopupStatus{domain.TopupPaid, domain.TopupFailed, domain.TopupExpired}
+	for _, m := range closingMarks {
+		for _, status := range finals {
+			t.Run(m.name+"/"+string(status), func(t *testing.T) {
+				pool := testdb.New(t)
+				mark := m.mark(postgres.NewTopupRepository(pool))
+				topup := topupWithStatus(t, pool, status)
+
+				if err := mark(t.Context(), topup.ID); !errors.Is(err, domain.ErrTopupNotPending) {
+					t.Errorf("err = %v, want %v", err, domain.ErrTopupNotPending)
+				}
+				if got := topupRowOf(t, pool, topup.ID); got.status != string(status) {
+					t.Errorf("status = %q, want %q", got.status, status)
+				}
+			})
 		}
-	})
+		t.Run(m.name+"/unknown topup", func(t *testing.T) {
+			mark := m.mark(postgres.NewTopupRepository(testdb.New(t)))
+			if err := mark(t.Context(), uuid.New()); !errors.Is(err, domain.ErrTopupNotPending) {
+				t.Errorf("err = %v, want %v", err, domain.ErrTopupNotPending)
+			}
+		})
+	}
+}
+
+func TestGetTopupByOrderID(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewTopupRepository(pool)
+	created := pendingTopup(t, pool)
+	session := domain.PaymentSession{Token: "snap-token", RedirectURL: "https://app.sandbox.midtrans.com/snap/v4/redirection/snap-token"}
+	if err := repo.AttachPaymentSession(t.Context(), created.ID, session); err != nil {
+		t.Fatalf("AttachPaymentSession: %v", err)
+	}
+
+	got, err := repo.GetTopupByOrderID(t.Context(), created.OrderID)
+	if err != nil {
+		t.Fatalf("GetTopupByOrderID: %v", err)
+	}
+	if got.ID != created.ID || got.WalletID != created.WalletID || got.Amount != created.Amount ||
+		got.Status != domain.TopupPending || !got.CreatedAt.Equal(created.CreatedAt) {
+		t.Errorf("got %+v, want the created top-up %+v", got, created)
+	}
+	if got.SnapToken == nil || *got.SnapToken != session.Token || got.RedirectURL == nil || *got.RedirectURL != session.RedirectURL {
+		t.Errorf("payment session = %v, %v; want %+v", got.SnapToken, got.RedirectURL, session)
+	}
+	if got.CreatedAt.Location() != time.UTC {
+		t.Errorf("created_at location = %v, want UTC", got.CreatedAt.Location())
+	}
+}
+
+// Top-up paid ikut membaca paid_at.
+func TestGetTopupByOrderID_Paid(t *testing.T) {
+	pool := testdb.New(t)
+	paid := topupWithStatus(t, pool, domain.TopupPaid)
+
+	got, err := postgres.NewTopupRepository(pool).GetTopupByOrderID(t.Context(), paid.OrderID)
+	if err != nil {
+		t.Fatalf("GetTopupByOrderID: %v", err)
+	}
+	if got.Status != domain.TopupPaid || got.PaidAt == nil {
+		t.Errorf("status = %q, paid_at = %v; want paid with a time", got.Status, got.PaidAt)
+	}
+}
+
+func TestGetTopupByOrderID_NotFound(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewTopupRepository(pool)
+	created := pendingTopup(t, pool)
+
+	// Order ID dicocokkan persis: huruf besar dan order karangan tidak menemukan apa pun.
+	for _, orderID := range []string{strings.ToUpper(created.OrderID), "t112-smoke-1795868020", ""} {
+		if _, err := repo.GetTopupByOrderID(t.Context(), orderID); !errors.Is(err, domain.ErrTopupNotFound) {
+			t.Errorf("GetTopupByOrderID(%q) err = %v, want %v", orderID, err, domain.ErrTopupNotFound)
+		}
+	}
 }
 
 // Database yang tidak bisa dihubungi tidak boleh menyamar jadi "top-up sudah bukan pending".
@@ -195,10 +266,14 @@ func TestTopupRepository_DatabaseDown(t *testing.T) {
 	for name, err := range map[string]error{
 		"AttachPaymentSession": repo.AttachPaymentSession(t.Context(), uuid.New(), domain.PaymentSession{}),
 		"MarkTopupFailed":      repo.MarkTopupFailed(t.Context(), uuid.New()),
+		"MarkTopupExpired":     repo.MarkTopupExpired(t.Context(), uuid.New()),
 	} {
 		if err == nil || errors.Is(err, domain.ErrTopupNotPending) {
 			t.Errorf("%s err = %v, want a database error", name, err)
 		}
+	}
+	if _, err := repo.GetTopupByOrderID(t.Context(), "any"); err == nil || errors.Is(err, domain.ErrTopupNotFound) {
+		t.Errorf("GetTopupByOrderID err = %v, want a database error", err)
 	}
 }
 

@@ -67,13 +67,54 @@ func (q *Queries) CreateTopup(ctx context.Context, arg CreateTopupParams) (Topup
 	return i, err
 }
 
+const getTopupByOrderID = `-- name: GetTopupByOrderID :one
+SELECT id, wallet_id, order_id, amount, status, snap_token, redirect_url, paid_at, created_at, updated_at FROM topups WHERE order_id = $1
+`
+
+// Mencari top-up dari notifikasi Midtrans. Tanpa lock: notifikasi hanya membaca, lalu mengubah
+// status lewat UPDATE bersyarat di atas (kredit saldo T1.15 memakai lock sendiri).
+func (q *Queries) GetTopupByOrderID(ctx context.Context, orderID string) (Topup, error) {
+	row := q.db.QueryRow(ctx, getTopupByOrderID, orderID)
+	var i Topup
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.OrderID,
+		&i.Amount,
+		&i.Status,
+		&i.SnapToken,
+		&i.RedirectURL,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markTopupExpired = `-- name: MarkTopupExpired :execrows
+UPDATE topups
+SET status = 'expired', updated_at = now()
+WHERE id = $1 AND status = 'pending'
+`
+
+// Dipanggil bila Midtrans menyatakan batas bayar lewat. Sama dengan MarkTopupFailed: hanya dari
+// pending, jadi dua notifikasi bersamaan tidak bisa saling menimpa tanpa lock eksplisit.
+func (q *Queries) MarkTopupExpired(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markTopupExpired, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markTopupFailed = `-- name: MarkTopupFailed :execrows
 UPDATE topups
 SET status = 'failed', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 `
 
-// Dipanggil bila Snap API gagal. Status final (paid, expired) tidak pernah ditimpa.
+// Dipanggil bila Snap API gagal, atau Midtrans menyatakan pembayaran ditolak, dibatalkan, atau
+// gagal. Status final (paid, expired) tidak pernah ditimpa.
 func (q *Queries) MarkTopupFailed(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, markTopupFailed, id)
 	if err != nil {

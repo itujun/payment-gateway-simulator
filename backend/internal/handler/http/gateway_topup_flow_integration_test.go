@@ -43,6 +43,17 @@ func (g *flowGateway) CreatePaymentSession(_ context.Context, req domain.Payment
 	}, nil
 }
 
+// errNoWebhookRoute: route webhook belum ada (T1.14c-2), jadi test alur belum memakai dua method ini.
+var errNoWebhookRoute = errors.New("flowGateway: webhook route is not wired yet")
+
+func (g *flowGateway) VerifyNotification([]byte) (domain.PaymentNotification, error) {
+	return domain.PaymentNotification{}, errNoWebhookRoute
+}
+
+func (g *flowGateway) GetPaymentStatus(context.Context, string) (domain.PaymentStatus, error) {
+	return domain.PaymentStatus{}, errNoWebhookRoute
+}
+
 // flowGatewayTopup dibaca lewat struct lokal, bukan topupResponse, supaya nama field yang berubah ketahuan.
 type flowGatewayTopup struct {
 	TopupID     string `json:"topup_id"`

@@ -27,6 +27,14 @@ type fakeTopups struct {
 	markCalls      int
 	markCtxErr     error // ctx.Err() saat MarkTopupFailed dipanggil
 	markHasTimeout bool
+
+	// Untuk notifikasi: byOrder dikembalikan GetTopupByOrderID (nil = ErrTopupNotFound).
+	byOrder     *domain.Topup
+	getErr      error
+	expireErr   error
+	gotOrderID  string
+	expiredID   uuid.UUID
+	expireCalls int
 }
 
 func (f *fakeTopups) CreateTopup(_ context.Context, walletID uuid.UUID, amount domain.Money) (domain.Topup, error) {
@@ -51,6 +59,23 @@ func (f *fakeTopups) MarkTopupFailed(ctx context.Context, id uuid.UUID) error {
 	return f.markErr
 }
 
+func (f *fakeTopups) MarkTopupExpired(_ context.Context, id uuid.UUID) error {
+	f.expireCalls++
+	f.expiredID = id
+	return f.expireErr
+}
+
+func (f *fakeTopups) GetTopupByOrderID(_ context.Context, orderID string) (domain.Topup, error) {
+	f.gotOrderID = orderID
+	if f.getErr != nil {
+		return domain.Topup{}, f.getErr
+	}
+	if f.byOrder == nil {
+		return domain.Topup{}, domain.ErrTopupNotFound
+	}
+	return *f.byOrder, nil
+}
+
 // fakeGateway mengembalikan session atau err, dan mencatat permintaan. cancel, bila diisi,
 // dipanggil sebelum menjawab: meniru client yang menutup tab saat Midtrans sedang dipanggil.
 type fakeGateway struct {
@@ -60,6 +85,16 @@ type fakeGateway struct {
 
 	req   *domain.PaymentSessionRequest
 	calls int
+
+	// Untuk notifikasi: notification/verifyErr dari VerifyNotification, status/statusErr dari
+	// GetPaymentStatus.
+	notification  domain.PaymentNotification
+	verifyErr     error
+	verifiedBody  string
+	status        domain.PaymentStatus
+	statusErr     error
+	statusOrderID string
+	statusCalls   int
 }
 
 func (f *fakeGateway) CreatePaymentSession(_ context.Context, req domain.PaymentSessionRequest) (domain.PaymentSession, error) {
@@ -69,6 +104,17 @@ func (f *fakeGateway) CreatePaymentSession(_ context.Context, req domain.Payment
 		f.cancel()
 	}
 	return f.session, f.err
+}
+
+func (f *fakeGateway) VerifyNotification(body []byte) (domain.PaymentNotification, error) {
+	f.verifiedBody = string(body)
+	return f.notification, f.verifyErr
+}
+
+func (f *fakeGateway) GetPaymentStatus(_ context.Context, orderID string) (domain.PaymentStatus, error) {
+	f.statusCalls++
+	f.statusOrderID = orderID
+	return f.status, f.statusErr
 }
 
 // topupFixture adalah satu user dengan wallet, top-up pending yang akan dibuat repository,

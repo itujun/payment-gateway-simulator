@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -60,6 +62,30 @@ func (r *TopupRepository) MarkTopupFailed(ctx context.Context, id uuid.UUID) err
 		return domain.ErrTopupNotPending
 	}
 	return nil
+}
+
+// MarkTopupExpired mengubah top-up pending menjadi expired. 0 baris berubah berarti ErrTopupNotPending.
+func (r *TopupRepository) MarkTopupExpired(ctx context.Context, id uuid.UUID) error {
+	n, err := sqlcgen.New(r.pool).MarkTopupExpired(ctx, id)
+	if err != nil {
+		return fmt.Errorf("mark topup %s expired: %w", id, err)
+	}
+	if n == 0 {
+		return domain.ErrTopupNotPending
+	}
+	return nil
+}
+
+// GetTopupByOrderID mencari top-up dari order ID Midtrans. pgx.ErrNoRows → ErrTopupNotFound.
+func (r *TopupRepository) GetTopupByOrderID(ctx context.Context, orderID string) (domain.Topup, error) {
+	row, err := sqlcgen.New(r.pool).GetTopupByOrderID(ctx, orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Topup{}, domain.ErrTopupNotFound
+	}
+	if err != nil {
+		return domain.Topup{}, fmt.Errorf("get topup by order %s: %w", orderID, err)
+	}
+	return toDomainTopup(row)
 }
 
 // toDomainTopup menyalin baris topups ke entitas domain, dengan semua waktu dalam UTC. Error hanya
