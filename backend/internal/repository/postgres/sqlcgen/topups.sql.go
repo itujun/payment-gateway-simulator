@@ -72,9 +72,33 @@ SELECT id, wallet_id, order_id, amount, status, snap_token, redirect_url, paid_a
 `
 
 // Mencari top-up dari notifikasi Midtrans. Tanpa lock: notifikasi hanya membaca, lalu mengubah
-// status lewat UPDATE bersyarat di atas (kredit saldo T1.15 memakai lock sendiri).
+// status lewat UPDATE bersyarat di atas, atau lewat CreditTopup yang mengunci baris (LockTopupByID).
 func (q *Queries) GetTopupByOrderID(ctx context.Context, orderID string) (Topup, error) {
 	row := q.db.QueryRow(ctx, getTopupByOrderID, orderID)
+	var i Topup
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.OrderID,
+		&i.Amount,
+		&i.Status,
+		&i.SnapToken,
+		&i.RedirectURL,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockTopupByID = `-- name: LockTopupByID :one
+SELECT id, wallet_id, order_id, amount, status, snap_token, redirect_url, paid_at, created_at, updated_at FROM topups WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Mengunci baris top-up sampai transaction kredit selesai. Inilah penjaga kredit ganda: notifikasi
+// paid yang datang bersamaan antre di sini, dan yang kedua melihat status sudah bukan pending.
+func (q *Queries) LockTopupByID(ctx context.Context, id uuid.UUID) (Topup, error) {
+	row := q.db.QueryRow(ctx, lockTopupByID, id)
 	var i Topup
 	err := row.Scan(
 		&i.ID,
@@ -121,4 +145,16 @@ func (q *Queries) MarkTopupFailed(ctx context.Context, id uuid.UUID) (int64, err
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const markTopupPaid = `-- name: MarkTopupPaid :exec
+UPDATE topups
+SET status = 'paid', paid_at = now(), updated_at = now()
+WHERE id = $1
+`
+
+// Hanya dipanggil di transaction kredit, setelah LockTopupByID melihat status pending.
+func (q *Queries) MarkTopupPaid(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markTopupPaid, id)
+	return err
 }

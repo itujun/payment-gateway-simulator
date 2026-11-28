@@ -88,6 +88,61 @@ func (r *TopupRepository) GetTopupByOrderID(ctx context.Context, orderID string)
 	return toDomainTopup(row)
 }
 
+// CreditTopup menandai top-up paid dan mengkredit wallet-nya dalam satu transaction. Urutan lock
+// topups → wallets (database-design Bagian 5): jalur lain yang memegang lock wallet (transfer,
+// top-up simulasi) tidak pernah menunggu baris topups yang sudah ada, jadi tidak bisa deadlock.
+func (r *TopupRepository) CreditTopup(ctx context.Context, id uuid.UUID) error {
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		queries := sqlcgen.New(tx)
+
+		// Lock baris top-up dulu: notifikasi paid yang bersamaan menunggu di sini, lalu melihat
+		// status yang sudah paid. Tanpa lock ini, keduanya membaca pending dan saldo bertambah dua kali.
+		row, err := queries.LockTopupByID(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrTopupNotPending
+		}
+		if err != nil {
+			return err
+		}
+		topup, err := toDomainTopup(row)
+		if err != nil {
+			return err
+		}
+		if topup.Status != domain.TopupPending {
+			return domain.ErrTopupNotPending
+		}
+
+		// Status akun tidak dicek: berbeda dengan top-up simulasi yang diminta user sendiri, uang
+		// ini sudah dibayar di Midtrans.
+		walletRow, err := queries.LockWalletByID(ctx, topup.WalletID)
+		if err != nil {
+			return err // ErrNoRows mustahil: FK topups.wallet_id
+		}
+		w, err := toDomainWallet(walletRow.Wallet)
+		if err != nil {
+			return err
+		}
+		if err := w.Credit(topup.Amount); err != nil {
+			return err
+		}
+		err = queries.UpdateWalletBalance(ctx, sqlcgen.UpdateWalletBalanceParams{
+			ID:      w.ID,
+			Balance: numericFromMoney(w.Balance),
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := createLedgerEntry(ctx, queries, w, domain.TransactionTopup, topup.Amount, topup.ID); err != nil {
+			return err
+		}
+		return queries.MarkTopupPaid(ctx, topup.ID)
+	})
+	if err != nil {
+		return fmt.Errorf("credit topup %s: %w", id, err)
+	}
+	return nil
+}
+
 // toDomainTopup menyalin baris topups ke entitas domain, dengan semua waktu dalam UTC. Error hanya
 // muncul bila amount tidak bisa diubah ke Money tanpa kehilangan nilai.
 func toDomainTopup(t sqlcgen.Topup) (domain.Topup, error) {

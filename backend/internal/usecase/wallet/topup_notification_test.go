@@ -26,8 +26,10 @@ func newNotificationFixture(topupStatus domain.TopupStatus, outcome domain.Payme
 	return f
 }
 
-// markedCalls menjumlah semua perubahan status top-up.
-func (f topupFixture) markedCalls() int { return f.topups.markCalls + f.topups.expireCalls }
+// markedCalls menjumlah semua perubahan status top-up, termasuk kredit.
+func (f topupFixture) markedCalls() int {
+	return f.topups.markCalls + f.topups.expireCalls + f.topups.creditCalls
+}
 
 func TestHandleNotification_AppliesFinalStatus(t *testing.T) {
 	tests := []struct {
@@ -36,10 +38,12 @@ func TestHandleNotification_AppliesFinalStatus(t *testing.T) {
 		gatewayStatus string
 		wantFailed    bool
 		wantExpired   bool
+		wantCredited  bool
 	}{
-		{"expire", domain.PaymentExpired, "expire", false, true},
-		{"cancel", domain.PaymentFailed, "cancel", true, false},
-		{"deny", domain.PaymentFailed, "deny", true, false},
+		{"expire", domain.PaymentExpired, "expire", false, true, false},
+		{"cancel", domain.PaymentFailed, "cancel", true, false, false},
+		{"deny", domain.PaymentFailed, "deny", true, false, false},
+		{"settlement", domain.PaymentPaid, "settlement", false, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,6 +64,9 @@ func TestHandleNotification_AppliesFinalStatus(t *testing.T) {
 			}
 			if gotExpired := f.topups.expireCalls == 1 && f.topups.expiredID == f.topup.ID; gotExpired != tt.wantExpired {
 				t.Errorf("MarkTopupExpired called on the top-up = %v, want %v", gotExpired, tt.wantExpired)
+			}
+			if gotCredited := f.topups.creditCalls == 1 && f.topups.creditedID == f.topup.ID; gotCredited != tt.wantCredited {
+				t.Errorf("CreditTopup called on the top-up = %v, want %v", gotCredited, tt.wantCredited)
 			}
 			if f.markedCalls() != 1 {
 				t.Errorf("status changed %d times, want 1", f.markedCalls())
@@ -117,20 +124,21 @@ func TestHandleNotification_NothingToChange(t *testing.T) {
 	}
 }
 
-// Sampai T1.15, pembayaran sukses untuk top-up pending dijawab error (500), supaya Midtrans
-// mengirim ulang dan saldo dikredit setelah kodenya ada. Status tidak boleh diubah tanpa kredit.
-func TestHandleNotification_PaidNotCreditedYet(t *testing.T) {
+// Uang sudah dibayar tapi saldo akan melewati MaxMoney: repository membatalkan semuanya, dan ini
+// anomali (mengulang tidak membuatnya muat), bukan kesalahan server.
+func TestHandleNotification_PaidOverBalanceLimit(t *testing.T) {
 	f := newNotificationFixture(domain.TopupPending, domain.PaymentPaid, "settlement")
+	f.topups.creditErr = domain.ErrBalanceLimitExceeded
 
-	_, err := f.service().HandleNotification(t.Context(), []byte(notificationBody))
-	if !errors.Is(err, errCreditNotImplemented) {
-		t.Fatalf("err = %v, want %v", err, errCreditNotImplemented)
+	got, err := f.service().HandleNotification(t.Context(), []byte(notificationBody))
+	if !errors.Is(err, ErrPaymentAnomaly) || !errors.Is(err, domain.ErrBalanceLimitExceeded) {
+		t.Fatalf("err = %v, want both %v and %v", err, ErrPaymentAnomaly, domain.ErrBalanceLimitExceeded)
 	}
-	if errors.Is(err, ErrPaymentAnomaly) {
-		t.Errorf("err = %v; a payment waiting for credit is not an anomaly", err)
+	if !strings.Contains(err.Error(), f.topup.OrderID) {
+		t.Errorf("err = %q, want the order ID", err)
 	}
-	if f.markedCalls() != 0 {
-		t.Errorf("status changed %d times, want 0", f.markedCalls())
+	if got.Applied {
+		t.Error("Applied = true, want false")
 	}
 }
 
@@ -236,16 +244,30 @@ func TestHandleNotification_StatusUnavailable(t *testing.T) {
 
 // Dua notifikasi bersamaan: keduanya membaca pending, tapi hanya satu UPDATE yang berhasil. Yang
 // kalah mendapat ErrTopupNotPending; status final sudah tercatat, jadi bukan kegagalan.
+// Untuk paid, yang kalah menunggu lock baris topups lalu melihat status paid: saldo sudah dikredit
+// sekali oleh pemenangnya.
 func TestHandleNotification_LostRace(t *testing.T) {
-	f := newNotificationFixture(domain.TopupPending, domain.PaymentExpired, "expire")
-	f.topups.expireErr = domain.ErrTopupNotPending
-
-	got, err := f.service().HandleNotification(t.Context(), []byte(notificationBody))
-	if err != nil {
-		t.Fatalf("HandleNotification: %v", err)
+	tests := []struct {
+		name    string
+		outcome domain.PaymentOutcome
+		lose    func(*fakeTopups)
+	}{
+		{"expire", domain.PaymentExpired, func(f *fakeTopups) { f.expireErr = domain.ErrTopupNotPending }},
+		{"settlement", domain.PaymentPaid, func(f *fakeTopups) { f.creditErr = domain.ErrTopupNotPending }},
 	}
-	if got.Applied {
-		t.Error("Applied = true, want false: another notification changed the top-up")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newNotificationFixture(domain.TopupPending, tt.outcome, tt.name)
+			tt.lose(f.topups)
+
+			got, err := f.service().HandleNotification(t.Context(), []byte(notificationBody))
+			if err != nil {
+				t.Fatalf("HandleNotification: %v", err)
+			}
+			if got.Applied {
+				t.Error("Applied = true, want false: another notification changed the top-up")
+			}
+		})
 	}
 }
 

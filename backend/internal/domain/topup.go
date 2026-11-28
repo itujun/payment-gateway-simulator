@@ -91,6 +91,16 @@ type TopupRepository interface {
 	// GetTopupByOrderID mengembalikan top-up dengan order ID gateway tersebut, atau
 	// ErrTopupNotFound.
 	GetTopupByOrderID(ctx context.Context, orderID string) (Topup, error)
+
+	// CreditTopup menandai top-up id paid dan menambah saldo wallet-nya sebesar nominal top-up,
+	// dalam satu transaction dengan satu baris ledger topup (reference_id = id). Pemilik wallet
+	// yang sudah nonaktif tetap dikredit: uangnya sudah dibayar di gateway.
+	// Error:
+	//   - ErrTopupNotPending: top-up tidak ada atau statusnya sudah bukan pending (termasuk sudah
+	//     dikredit oleh notifikasi lain); tidak ada yang diubah.
+	//   - ErrBalanceLimitExceeded: saldo akan melewati MaxMoney; semuanya dibatalkan, top-up tetap
+	//     pending.
+	CreditTopup(ctx context.Context, id uuid.UUID) error
 }
 
 // PaymentSessionRequest adalah permintaan membuat sesi pembayaran untuk satu top-up.

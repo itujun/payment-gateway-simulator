@@ -267,6 +267,7 @@ func TestTopupRepository_DatabaseDown(t *testing.T) {
 		"AttachPaymentSession": repo.AttachPaymentSession(t.Context(), uuid.New(), domain.PaymentSession{}),
 		"MarkTopupFailed":      repo.MarkTopupFailed(t.Context(), uuid.New()),
 		"MarkTopupExpired":     repo.MarkTopupExpired(t.Context(), uuid.New()),
+		"CreditTopup":          repo.CreditTopup(t.Context(), uuid.New()),
 	} {
 		if err == nil || errors.Is(err, domain.ErrTopupNotPending) {
 			t.Errorf("%s err = %v, want a database error", name, err)

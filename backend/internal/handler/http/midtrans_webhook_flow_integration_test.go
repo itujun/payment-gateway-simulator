@@ -49,6 +49,23 @@ func (f authFlow) midtransSays(orderID string, outcome domain.PaymentOutcome, ga
 	}
 }
 
+// expectTopupLedger memastikan top-up orderID tercatat tepat satu baris ledger topup milik p,
+// dengan reference_id = id top-up (sama dengan order ID) dan nominal amount.
+func (f authFlow) expectTopupLedger(orderID string, p transferParty, amount string) {
+	f.t.Helper()
+	var n int
+	var gotAmount string
+	err := f.pool.QueryRow(f.t.Context(), `
+		SELECT count(*), coalesce(max(amount::text), '') FROM transactions
+		WHERE reference_id = $1::uuid AND type = 'topup' AND wallet_id = $2`, orderID, p.walletID).Scan(&n, &gotAmount)
+	if err != nil {
+		f.t.Fatalf("read topup ledger: %v", err)
+	}
+	if n != 1 || gotAmount != amount {
+		f.t.Errorf("topup %s has %d ledger rows of %q, want 1 of %s", orderID, n, gotAmount, amount)
+	}
+}
+
 // expectTopupStatus memastikan status baris top-up dengan order ID tersebut.
 func (f authFlow) expectTopupStatus(orderID, want string, step string) {
 	f.t.Helper()
@@ -62,10 +79,10 @@ func TestMidtransNotificationFlow(t *testing.T) {
 	budi := flow.party("budi@example.com")
 	topup := decode[flowGatewayTopup](t, flow.sendGatewayTopup(budi, `{"amount":"50000"}`))
 	order := topup.OrderID
-	expire := midtransNotification(order, "407", "expire", flowServerKey)
+	settlement := midtransNotification(order, "200", "settlement", flowServerKey)
 
 	// 1. Notifikasi palsu (ditandatangani key lain): 401, baris tidak berubah.
-	flow.expectRejected(flow.sendMidtransNotification(midtransNotification(order, "407", "expire", "SB-Mid-server-Attacker")),
+	flow.expectRejected(flow.sendMidtransNotification(midtransNotification(order, "200", "settlement", "SB-Mid-server-Attacker")),
 		http.StatusUnauthorized, "INVALID_SIGNATURE", "forged notification")
 	flow.expectTopupStatus(order, "pending", "forged notification")
 
@@ -73,39 +90,61 @@ func TestMidtransNotificationFlow(t *testing.T) {
 	flow.expectRejected(flow.sendMidtransNotification(midtransNotification("t112-smoke-1795868020", "200", "settlement", flowServerKey)),
 		http.StatusNotFound, "TOPUP_NOT_FOUND", "unknown order")
 
-	// 3. Status API tidak bisa ditanya: 502, baris tidak berubah walau notifikasinya expire.
+	// 3. Status API tidak bisa ditanya: 502, saldo tidak bertambah walau notifikasinya settlement.
 	flow.gateway.statusErr = domain.ErrPaymentGatewayUnavailable
-	flow.expectRejected(flow.sendMidtransNotification(expire), http.StatusBadGateway, "PAYMENT_GATEWAY_ERROR", "status API down")
+	flow.expectRejected(flow.sendMidtransNotification(settlement), http.StatusBadGateway, "PAYMENT_GATEWAY_ERROR", "status API down")
 	flow.expectTopupStatus(order, "pending", "status API down")
 	flow.gateway.statusErr = nil
 
-	// 4. Isi notifikasi tidak dipercaya: body bilang expire, Midtrans bilang masih pending → tetap pending.
+	// 4. Isi notifikasi tidak dipercaya: body bilang settlement, Midtrans bilang masih pending.
 	flow.midtransSays(order, domain.PaymentPending, "pending")
-	flow.expect(flow.sendMidtransNotification(expire), http.StatusOK, "expire body but still pending at Midtrans")
+	flow.expect(flow.sendMidtransNotification(settlement), http.StatusOK, "settlement body but still pending at Midtrans")
 	flow.expectTopupStatus(order, "pending", "still pending")
+	flow.expectBalance(budi, "0.00")
 
-	// 5. Settlement: belum bisa dikredit (T1.15) → 500 supaya Midtrans mengirim ulang; baris dan saldo tetap.
+	// 5. Midtrans menyatakan settlement: baris paid, saldo +Rp50.000, satu baris ledger topup.
 	flow.midtransSays(order, domain.PaymentPaid, "settlement")
-	flow.expectRejected(flow.sendMidtransNotification(midtransNotification(order, "200", "settlement", flowServerKey)),
-		http.StatusInternalServerError, "INTERNAL_ERROR", "settlement before T1.15")
-	flow.expectTopupStatus(order, "pending", "settlement before T1.15")
+	flow.expect(flow.sendMidtransNotification(settlement), http.StatusOK, "settlement")
+	flow.expectTopupStatus(order, "paid", "settlement")
+	flow.expectBalance(budi, "50000.00")
+	flow.expectTopupLedger(order, budi, "50000.00")
 
-	// 6. Midtrans menyatakan expire: baris jadi expired.
+	// 6. Notifikasi ganda: 200, saldo tidak bertambah lagi.
+	flow.expect(flow.sendMidtransNotification(settlement), http.StatusOK, "duplicate settlement")
+	flow.expectBalance(budi, "50000.00")
+	flow.expectTopupLedger(order, budi, "50000.00")
+
+	// 7. Anomali: Midtrans kini bilang expire untuk top-up yang sudah paid → 200 (mengulang tidak
+	//    menolong), baris tetap paid, saldo tidak dikurangi.
+	flow.midtransSays(order, domain.PaymentExpired, "expire")
+	flow.expect(flow.sendMidtransNotification(midtransNotification(order, "407", "expire", flowServerKey)),
+		http.StatusOK, "expire after paid")
+	flow.expectTopupStatus(order, "paid", "expire after paid")
+	flow.expectBalance(budi, "50000.00")
+
+	// 8. Saldo bisa dipakai: GET /wallet menunjukkan Rp50.000 dari server.
+	if got := decode[flowWallet](t, flow.send(call{method: http.MethodGet, path: "/api/v1/wallet", accessToken: budi.access})); got.Balance != "50000.00" {
+		t.Errorf("GET /wallet balance = %q, want 50000.00", got.Balance)
+	}
+}
+
+// Top-up yang kedaluwarsa tidak menambah saldo, termasuk bila Midtrans kemudian melaporkan settlement.
+func TestMidtransNotificationFlow_Expired(t *testing.T) {
+	flow := newAuthFlow(t)
+	budi := flow.party("budi@example.com")
+	order := decode[flowGatewayTopup](t, flow.sendGatewayTopup(budi, `{"amount":"50000"}`)).OrderID
+	expire := midtransNotification(order, "407", "expire", flowServerKey)
+
 	flow.midtransSays(order, domain.PaymentExpired, "expire")
 	flow.expect(flow.sendMidtransNotification(expire), http.StatusOK, "expire")
 	flow.expectTopupStatus(order, "expired", "expire")
-
-	// 7. Notifikasi ganda: 200, tetap expired.
 	flow.expect(flow.sendMidtransNotification(expire), http.StatusOK, "duplicate expire")
-	flow.expectTopupStatus(order, "expired", "duplicate expire")
 
-	// 8. Anomali: Midtrans kini bilang settlement untuk top-up yang sudah expired → 200 (mengulang
-	//    tidak menolong), baris tetap expired, saldo tidak bertambah.
+	// Uang masuk untuk top-up yang sudah ditutup: 200 + log error, tidak dikredit otomatis.
 	flow.midtransSays(order, domain.PaymentPaid, "settlement")
 	flow.expect(flow.sendMidtransNotification(midtransNotification(order, "200", "settlement", flowServerKey)),
 		http.StatusOK, "settlement after expired")
 	flow.expectTopupStatus(order, "expired", "settlement after expired")
-
 	flow.expectBalance(budi, "0.00")
 	if n := flow.ledgerRowCount(budi); n != 0 {
 		t.Errorf("Budi has %d ledger rows, want 0", n)
@@ -141,33 +180,48 @@ func TestMidtransNotificationFlow_InvalidBody(t *testing.T) {
 }
 
 // Midtrans bisa mengirim notifikasi yang sama berkali-kali hampir bersamaan. Semuanya dijawab 200
-// (yang kalah balapan UPDATE bukan kegagalan), dan baris berakhir expired.
+// (yang kalah balapan bukan kegagalan), baris berakhir final, dan settlement mengkredit tepat sekali.
 func TestMidtransNotificationFlow_ConcurrentDuplicates(t *testing.T) {
-	flow := newAuthFlow(t)
-	budi := flow.party("budi@example.com")
-	order := decode[flowGatewayTopup](t, flow.sendGatewayTopup(budi, `{"amount":"50000"}`)).OrderID
-	flow.midtransSays(order, domain.PaymentExpired, "expire")
-	body := midtransNotification(order, "407", "expire", flowServerKey)
+	tests := []struct {
+		name        string
+		outcome     domain.PaymentOutcome
+		statusCode  string
+		wantStatus  string
+		wantBalance string
+	}{
+		{"expire", domain.PaymentExpired, "407", "expired", "0.00"},
+		{"settlement", domain.PaymentPaid, "200", "paid", "50000.00"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			flow := newAuthFlow(t)
+			budi := flow.party("budi@example.com")
+			order := decode[flowGatewayTopup](t, flow.sendGatewayTopup(budi, `{"amount":"50000"}`)).OrderID
+			flow.midtransSays(order, tt.outcome, tt.name)
+			body := midtransNotification(order, tt.statusCode, tt.name, flowServerKey)
 
-	const n = 10
-	codes := make([]int, n)
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	for i := range n {
-		wg.Go(func() {
-			<-start
-			codes[i] = flow.sendMidtransNotification(body).Code
+			const n = 20
+			codes := make([]int, n)
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					<-start
+					codes[i] = flow.sendMidtransNotification(body).Code
+				})
+			}
+			close(start)
+			wg.Wait()
+
+			for i, code := range codes {
+				if code != http.StatusOK {
+					t.Errorf("notification %d: status %d, want 200", i, code)
+				}
+			}
+			flow.expectTopupStatus(order, tt.wantStatus, "concurrent duplicates")
+			flow.expectBalance(budi, tt.wantBalance)
 		})
 	}
-	close(start)
-	wg.Wait()
-
-	for i, code := range codes {
-		if code != http.StatusOK {
-			t.Errorf("notification %d: status %d, want 200", i, code)
-		}
-	}
-	flow.expectTopupStatus(order, "expired", "concurrent duplicates")
 }
 
 // Notifikasi untuk top-up yang gagal dibuat di Snap: baris failed tetap failed walau Midtrans

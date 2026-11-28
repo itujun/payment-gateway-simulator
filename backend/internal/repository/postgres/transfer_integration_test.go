@@ -127,7 +127,7 @@ func TestTransfer_Rejected(t *testing.T) {
 			// Pengirim sudah dikurangi di memori saat penambahan penerima gagal; ROLLBACK membatalkannya.
 			name: "recipient balance limit",
 			prepare: func(t *testing.T, pool *pgxpool.Pool, req *domain.TransferRequest) {
-				exec(t, pool, "UPDATE wallets SET balance = $2::numeric / 100 WHERE id = $1",
+				exec(t, pool, "UPDATE wallets SET balance = $2::numeric * 0.01 WHERE id = $1",
 					req.RecipientWalletID, int64(domain.MaxMoney-1))
 			},
 			wantErr: domain.ErrBalanceLimitExceeded,
@@ -291,10 +291,12 @@ func TestTransfer_DatabaseDown(t *testing.T) {
 }
 
 // walletWithBalance membuat user baru dan mengisi saldo wallet-nya langsung lewat SQL.
+// Sen diubah ke rupiah dengan * 0.01, bukan / 100: skala hasil pembagian numeric dipilih
+// PostgreSQL sendiri, dan untuk saldo mendekati MaxMoney pecahan sennya dibulatkan hilang.
 func walletWithBalance(t *testing.T, pool *pgxpool.Pool, email string, balance domain.Money) domain.Wallet {
 	t.Helper()
 	user := createUser(t, pool, email)
-	exec(t, pool, "UPDATE wallets SET balance = $2::numeric / 100 WHERE user_id = $1", user.ID, int64(balance))
+	exec(t, pool, "UPDATE wallets SET balance = $2::numeric * 0.01 WHERE user_id = $1", user.ID, int64(balance))
 	return walletOf(t, pool, user.ID)
 }
 

@@ -82,7 +82,7 @@ func TestSimulatedTopup_Rejected(t *testing.T) {
 		{
 			name: "balance limit",
 			prepare: func(t *testing.T, pool *pgxpool.Pool, req *domain.SimulatedTopupRequest) {
-				exec(t, pool, "UPDATE wallets SET balance = $2::numeric / 100 WHERE user_id = $1",
+				exec(t, pool, "UPDATE wallets SET balance = $2::numeric * 0.01 WHERE user_id = $1",
 					req.UserID, int64(domain.MaxMoney-1))
 			},
 			wantErr: domain.ErrBalanceLimitExceeded,

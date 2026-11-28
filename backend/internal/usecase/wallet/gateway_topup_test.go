@@ -35,6 +35,9 @@ type fakeTopups struct {
 	gotOrderID  string
 	expiredID   uuid.UUID
 	expireCalls int
+	creditErr   error
+	creditedID  uuid.UUID
+	creditCalls int
 }
 
 func (f *fakeTopups) CreateTopup(_ context.Context, walletID uuid.UUID, amount domain.Money) (domain.Topup, error) {
@@ -63,6 +66,12 @@ func (f *fakeTopups) MarkTopupExpired(_ context.Context, id uuid.UUID) error {
 	f.expireCalls++
 	f.expiredID = id
 	return f.expireErr
+}
+
+func (f *fakeTopups) CreditTopup(_ context.Context, id uuid.UUID) error {
+	f.creditCalls++
+	f.creditedID = id
+	return f.creditErr
 }
 
 func (f *fakeTopups) GetTopupByOrderID(_ context.Context, orderID string) (domain.Topup, error) {

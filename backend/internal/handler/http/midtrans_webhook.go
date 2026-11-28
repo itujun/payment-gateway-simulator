@@ -21,7 +21,7 @@ import (
 //
 //   - non-2xx hanya bila mengulang bisa menolong atau notifikasi bukan dari Midtrans: body rusak
 //     (400), signature salah (401), order tidak dikenal (404), Midtrans gagal ditanya (502),
-//     dan kesalahan server termasuk pembayaran sukses yang belum bisa dikredit (500).
+//     dan kesalahan server, mis. database putus saat mengkredit (500).
 //
 //     @Summary		Receive a Midtrans payment notification
 //     @Description	Called by Midtrans servers, not by users. The body is Midtrans' HTTP notification; it is verified with

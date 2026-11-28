@@ -30,5 +30,16 @@ WHERE id = $1 AND status = 'pending';
 
 -- name: GetTopupByOrderID :one
 -- Mencari top-up dari notifikasi Midtrans. Tanpa lock: notifikasi hanya membaca, lalu mengubah
--- status lewat UPDATE bersyarat di atas (kredit saldo T1.15 memakai lock sendiri).
+-- status lewat UPDATE bersyarat di atas, atau lewat CreditTopup yang mengunci baris (LockTopupByID).
 SELECT * FROM topups WHERE order_id = $1;
+
+-- name: LockTopupByID :one
+-- Mengunci baris top-up sampai transaction kredit selesai. Inilah penjaga kredit ganda: notifikasi
+-- paid yang datang bersamaan antre di sini, dan yang kedua melihat status sudah bukan pending.
+SELECT * FROM topups WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: MarkTopupPaid :exec
+-- Hanya dipanggil di transaction kredit, setelah LockTopupByID melihat status pending.
+UPDATE topups
+SET status = 'paid', paid_at = now(), updated_at = now()
+WHERE id = $1;

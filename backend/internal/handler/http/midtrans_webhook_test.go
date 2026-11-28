@@ -64,8 +64,8 @@ func TestMidtransNotification(t *testing.T) {
 		{"order unknown to Midtrans", wallet.NotificationResult{Topup: handled.Topup}, domain.ErrPaymentNotFound,
 			http.StatusBadGateway, `{"error":{"code":"PAYMENT_GATEWAY_ERROR","message":"Status pembayaran belum bisa dipastikan"}}`,
 			zapcore.ErrorLevel, "midtrans notification: payment status unavailable"},
-		// Termasuk pembayaran sukses yang belum bisa dikredit (T1.15): 500 supaya Midtrans mengirim ulang.
-		{"server error", handled, errors.New("wallet: crediting a paid top-up is not implemented yet"),
+		// Mis. database putus saat mengkredit: 500 supaya Midtrans mengirim ulang.
+		{"server error", handled, errors.New("credit topup: connection refused"),
 			http.StatusInternalServerError, `{"error":{"code":"INTERNAL_ERROR","message":"Terjadi kesalahan pada server"}}`,
 			zapcore.ErrorLevel, "midtrans notification failed"},
 	}

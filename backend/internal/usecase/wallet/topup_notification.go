@@ -9,14 +9,10 @@ import (
 )
 
 // ErrPaymentAnomaly berarti status dari gateway tidak bisa diterapkan ke top-up apa adanya:
-// nominal berbeda, top-up sudah final dengan status lain, atau status di luar siklus top-up
-// (refund, chargeback). Mengulang notifikasi tidak mengubah hasilnya, jadi pemanggil menjawab
-// sukses ke gateway dan mencatat error untuk diperiksa manusia.
+// nominal berbeda, top-up sudah final dengan status lain, status di luar siklus top-up (refund,
+// chargeback), atau saldo akan melewati batas maksimum. Mengulang notifikasi tidak mengubah
+// hasilnya, jadi pemanggil menjawab sukses ke gateway dan mencatat error untuk diperiksa manusia.
 var ErrPaymentAnomaly = errors.New("payment status cannot be applied to top-up")
-
-// errCreditNotImplemented menandai pembayaran sukses yang belum bisa dikredit (menunggu T1.15).
-// Privat: handler menjawab 500, jadi gateway terus mengirim ulang sampai kredit saldo tersedia.
-var errCreditNotImplemented = errors.New("wallet: crediting a paid top-up is not implemented yet")
 
 // NotificationResult adalah hasil pemrosesan satu notifikasi pembayaran.
 type NotificationResult struct {
@@ -48,15 +44,15 @@ var targetStatus = map[domain.PaymentOutcome]domain.TopupStatus{
 //     gateway.
 //  3. Status ditanyakan langsung ke gateway (GetPaymentStatus).
 //  4. Status itu diterapkan bila masuk akal: nominal harus sama, dan hanya top-up pending yang
-//     boleh berubah. Status yang sudah sama = notifikasi ganda, tidak diubah apa pun.
+//     boleh berubah. Status yang sudah sama = notifikasi ganda, tidak diubah apa pun. Paid
+//     menambah saldo (CreditTopup) di transaction yang sama dengan perubahan status.
 //
 // Error:
 //   - domain.ErrInvalidNotification, domain.ErrInvalidNotificationSignature: dari gateway.
 //   - domain.ErrTopupNotFound: order ID tidak dikenal.
 //   - domain.ErrPaymentNotFound, domain.ErrPaymentGatewayUnavailable: dari gateway.
 //   - ErrPaymentAnomaly: status tidak bisa diterapkan; tidak ada yang diubah.
-//   - error lain dari repository atau ctx diteruskan; pembayaran sukses juga mengembalikan
-//     error sampai kredit saldo tersedia (T1.15).
+//   - error lain dari repository atau ctx diteruskan.
 func (s *TopupService) HandleNotification(ctx context.Context, body []byte) (NotificationResult, error) {
 	n, err := s.gateway.VerifyNotification(body)
 	if err != nil {
@@ -92,12 +88,16 @@ func (s *TopupService) HandleNotification(ctx context.Context, body []byte) (Not
 	case domain.TopupExpired:
 		err = s.topups.MarkTopupExpired(ctx, topup.ID)
 	default: // domain.TopupPaid
-		return result, errCreditNotImplemented
+		err = s.topups.CreditTopup(ctx, topup.ID)
 	}
-	// Notifikasi lain sempat mengubah baris ini lebih dulu (UPDATE bersyarat pending): bukan
-	// kegagalan, karena status final sudah tercatat.
+	// Notifikasi lain sempat mengubah baris ini lebih dulu (UPDATE bersyarat atau lock baris):
+	// bukan kegagalan, karena status final sudah tercatat. Untuk paid, saldo sudah dikredit sekali.
 	if errors.Is(err, domain.ErrTopupNotPending) {
 		return result, nil
+	}
+	// Uang sudah dibayar tapi tidak muat di wallet: top-up tetap pending, dan manusia yang memutuskan.
+	if errors.Is(err, domain.ErrBalanceLimitExceeded) {
+		return result, fmt.Errorf("%w: order %s: %w", ErrPaymentAnomaly, topup.OrderID, err)
 	}
 	if err != nil {
 		return result, err
