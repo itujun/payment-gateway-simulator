@@ -144,13 +144,16 @@ erDiagram
 |---|---|---|
 | id | UUID PK | Dipakai sebagai `reference_id` di ledger |
 | wallet_id | UUID NOT NULL FK → wallets | |
-| order_id | TEXT UNIQUE NOT NULL | Dikirim ke Midtrans dan menjadi kunci pencocokan notifikasi |
-| amount | NUMERIC(19,2) NOT NULL | CHECK (amount > 0), rupiah utuh |
-| status | TEXT NOT NULL DEFAULT 'pending' | pending / paid / failed / expired |
+| order_id | TEXT UNIQUE NOT NULL | Dikirim ke Midtrans dan menjadi kunci pencocokan notifikasi. Diisi `id::text` (UUIDv7, 36 karakter) di query yang sama. CHECK panjang 1–50 (batas Midtrans); Midtrans menerima `order_id` ganda, jadi keunikan hanya dijaga UNIQUE ini |
+| amount | NUMERIC(19,2) NOT NULL | CHECK (amount > 0 AND amount = trunc(amount)), rupiah utuh |
+| status | TEXT NOT NULL DEFAULT 'pending' | pending / paid / failed / expired; sama dengan `domain.TopupStatus` |
+| snap_token | TEXT | Token Snap (untuk popup snap.js); terisi bersamaan dengan `redirect_url` |
 | redirect_url | TEXT | URL pembayaran Snap |
-| paid_at | TIMESTAMPTZ | |
+| paid_at | TIMESTAMPTZ | Terisi tepat saat status `paid` |
 
-Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat transisi `pending → paid` di bawah lock baris ini, jadi notifikasi ganda tidak menambah saldo dua kali.
+*Constraint:* `chk_topups_payment_session` (`snap_token` dan `redirect_url` sama-sama NULL atau sama-sama terisi), `chk_topups_paid_at` (`paid_at` terisi ⇔ status `paid`). `created_at` dari database juga menjadi awal masa berlaku sesi Snap (60 menit).
+
+Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat transisi `pending → paid` di bawah lock baris ini, jadi notifikasi ganda tidak menambah saldo dua kali. Sesi Snap disimpan dan status `failed` ditulis lewat `UPDATE ... WHERE status = 'pending'`, jadi status final tidak pernah ditimpa.
 
 **`payment_requests`**
 
@@ -266,14 +269,17 @@ CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
 CREATE TABLE topups (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     wallet_id UUID NOT NULL REFERENCES wallets(id),
-    order_id TEXT NOT NULL UNIQUE,
-    amount NUMERIC(19,2) NOT NULL CHECK (amount > 0),
+    order_id TEXT NOT NULL UNIQUE CHECK (char_length(order_id) BETWEEN 1 AND 50),
+    amount NUMERIC(19,2) NOT NULL CHECK (amount > 0 AND amount = trunc(amount)),
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'paid', 'failed', 'expired')),
+    snap_token TEXT,
     redirect_url TEXT,
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_topups_payment_session CHECK ((snap_token IS NULL) = (redirect_url IS NULL)),
+    CONSTRAINT chk_topups_paid_at CHECK ((status = 'paid') = (paid_at IS NOT NULL))
 );
 CREATE INDEX idx_topups_wallet_id ON topups(wallet_id, created_at DESC);
 
@@ -420,7 +426,7 @@ Alur:
 
 ## 7. Urutan Migrasi
 
-Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-7 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
+Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-8 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
 
 1. `000001_create_users`
 2. `000002_create_wallets`
@@ -429,7 +435,7 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-7 su
 5. `000005_make_merchant_callback_url_optional` (T1.1)
 6. `000006_create_refresh_tokens` (T1.3a)
 7. `000007_create_transactions` (T1.8, tanpa `payment_request_id`)
-8. `create_topups`
+8. `000008_create_topups` (T1.13a)
 9. `create_payment_requests` (sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id`)
 10. `create_refunds`
 11. `create_webhook_logs`
