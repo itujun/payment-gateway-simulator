@@ -45,8 +45,13 @@ var ErrReferenceReused = errors.New("reference already used")
 var ErrTopupNotPending = errors.New("top-up not pending")
 
 // ErrPaymentGatewayUnavailable berarti gateway pembayaran (Midtrans) gagal membuat sesi
-// pembayaran: tidak menjawab tepat waktu, menolak permintaan, atau membalas dengan response rusak.
+// pembayaran atau menjawab status pembayaran: tidak menjawab tepat waktu, menolak permintaan,
+// atau membalas dengan response rusak.
 var ErrPaymentGatewayUnavailable = errors.New("payment gateway unavailable")
+
+// ErrPaymentNotFound berarti gateway tidak mengenal pembayaran dengan order ID tersebut, mis.
+// halaman pembayaran Snap sudah dibuat tetapi belum pernah dipakai memilih metode bayar.
+var ErrPaymentNotFound = errors.New("payment not found at gateway")
 
 // ErrInvalidNotification berarti body notifikasi gateway bukan JSON yang sah, atau field yang
 // dibutuhkan untuk verifikasi tidak ada atau bukan teks.

@@ -48,7 +48,8 @@ func newTestClient(t *testing.T, cfg Config, respond func(w http.ResponseWriter,
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		body, _ := io.ReadAll(r.Body)
-		got = capturedRequest{method: r.Method, path: r.URL.Path, body: string(body), header: r.Header.Clone()}
+		// EscapedPath: path persis seperti dikirim, supaya escape order ID terlihat.
+		got = capturedRequest{method: r.Method, path: r.URL.EscapedPath(), body: string(body), header: r.Header.Clone()}
 		respond(w, r)
 	}))
 	t.Cleanup(server.Close)
@@ -61,6 +62,7 @@ func newTestClient(t *testing.T, cfg Config, respond func(w http.ResponseWriter,
 	}
 	client := New(cfg)
 	client.snapURL = server.URL + "/snap/v1/transactions"
+	client.apiURL = server.URL
 	return client, &got, &calls
 }
 
@@ -72,12 +74,18 @@ func reply(status int, body string) func(http.ResponseWriter, *http.Request) {
 	}
 }
 
-func TestNew_SnapURL(t *testing.T) {
+func TestNew_URLs(t *testing.T) {
 	if got := New(Config{}).snapURL; got != sandboxSnapURL {
 		t.Errorf("default snapURL = %q, want sandbox %q", got, sandboxSnapURL)
 	}
 	if got := New(Config{Production: true}).snapURL; got != productionSnapURL {
 		t.Errorf("production snapURL = %q, want %q", got, productionSnapURL)
+	}
+	if got := New(Config{}).apiURL; got != sandboxAPIURL {
+		t.Errorf("default apiURL = %q, want sandbox %q", got, sandboxAPIURL)
+	}
+	if got := New(Config{Production: true}).apiURL; got != productionAPIURL {
+		t.Errorf("production apiURL = %q, want %q", got, productionAPIURL)
 	}
 }
 

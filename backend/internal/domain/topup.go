@@ -100,6 +100,35 @@ type PaymentNotification struct {
 	OrderID string
 }
 
+// PaymentOutcome adalah status pembayaran di gateway, sudah diterjemahkan menjadi arti bagi top-up.
+type PaymentOutcome string
+
+// Hasil pembayaran menurut gateway.
+const (
+	// PaymentPending: belum dibayar, atau pembayaran masih ditinjau gateway.
+	PaymentPending PaymentOutcome = "pending"
+	// PaymentPaid: sudah dibayar dan final. Hanya hasil ini yang boleh menambah saldo.
+	PaymentPaid PaymentOutcome = "paid"
+	// PaymentFailed: ditolak, dibatalkan, atau gagal; tidak ada uang yang masuk.
+	PaymentFailed PaymentOutcome = "failed"
+	// PaymentExpired: batas waktu bayar lewat tanpa pembayaran.
+	PaymentExpired PaymentOutcome = "expired"
+	// PaymentUnhandled: status di luar siklus top-up (refund, chargeback, otorisasi kartu, atau
+	// status yang belum dikenal). Bisa berarti uang berpindah, jadi tidak pernah diterapkan
+	// otomatis; pemanggil mencatatnya untuk diperiksa manusia.
+	PaymentUnhandled PaymentOutcome = "unhandled"
+)
+
+// PaymentStatus adalah status satu pembayaran menurut gateway, diambil langsung dari gateway
+// (bukan dari notifikasi), jadi bisa dipercaya untuk mengubah status top-up.
+type PaymentStatus struct {
+	OrderID string
+	Amount  Money
+	Outcome PaymentOutcome
+	// GatewayStatus adalah status asli dari gateway (mis. "settlement", "refund"), untuk log.
+	GatewayStatus string
+}
+
 // PaymentGateway membuat sesi pembayaran di gateway pembayaran (Midtrans Snap).
 type PaymentGateway interface {
 	// CreatePaymentSession membuat sesi pembayaran untuk req. Semua kegagalan dari sisi gateway

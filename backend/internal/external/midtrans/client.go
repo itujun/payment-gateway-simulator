@@ -17,10 +17,13 @@ import (
 const (
 	sandboxSnapURL    = "https://app.sandbox.midtrans.com/snap/v1/transactions"
 	productionSnapURL = "https://app.midtrans.com/snap/v1/transactions"
+	// Status API (bagian Core API) ada di host berbeda dari Snap.
+	sandboxAPIURL    = "https://api.sandbox.midtrans.com"
+	productionAPIURL = "https://api.midtrans.com"
 
 	// startTimeLayout adalah format expiry.start_time Snap, mis. "2026-11-28 17:13:40 +0700".
 	startTimeLayout = "2006-01-02 15:04:05 -0700"
-	// maxResponseBytes membatasi response yang dibaca. Response Snap hanya beberapa ratus byte;
+	// maxResponseBytes membatasi response yang dibaca. Response Midtrans hanya beberapa ratus byte;
 	// batas ini mencegah server (atau proxy di depannya) membanjiri memori.
 	maxResponseBytes = 64 << 10
 )
@@ -45,23 +48,24 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// Client adalah klien HTTP tipis untuk Snap API (tanpa SDK midtrans-go: hanya satu endpoint yang
+// Client adalah klien HTTP tipis untuk Midtrans (tanpa SDK midtrans-go: hanya dua endpoint yang
 // dipakai, dan timeout serta error-nya bisa dikendalikan dan diuji sendiri). Mengimplementasikan
 // domain.PaymentGateway.
 type Client struct {
 	http    *http.Client
 	snapURL string
+	apiURL  string
 	cfg     Config
 }
 
 // New membuat Client. http.Client sengaja tanpa Timeout: batas waktu dipasang per panggilan lewat
 // context, supaya timeout Midtrans bisa dibedakan dari request client yang batal.
 func New(cfg Config) *Client {
-	snapURL := sandboxSnapURL
+	c := &Client{http: &http.Client{}, snapURL: sandboxSnapURL, apiURL: sandboxAPIURL, cfg: cfg}
 	if cfg.Production {
-		snapURL = productionSnapURL
+		c.snapURL, c.apiURL = productionSnapURL, productionAPIURL
 	}
-	return &Client{http: &http.Client{}, snapURL: snapURL, cfg: cfg}
+	return c
 }
 
 type snapRequest struct {
@@ -107,39 +111,25 @@ func (c *Client) CreatePaymentSession(ctx context.Context, req domain.PaymentSes
 		return domain.PaymentSession{}, err
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
-	defer cancel()
-	httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.snapURL, bytes.NewReader(body))
-	if err != nil {
-		return domain.PaymentSession{}, fmt.Errorf("midtrans: build request: %w", err)
-	}
-	httpReq.SetBasicAuth(c.cfg.ServerKey, "") // "Basic " + base64("<server key>:")
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
 	if c.cfg.NotificationURL != "" {
-		httpReq.Header.Set("X-Override-Notification", c.cfg.NotificationURL)
+		header.Set("X-Override-Notification", c.cfg.NotificationURL)
 	}
-
-	res, err := c.http.Do(httpReq)
+	status, raw, err := c.call(ctx, http.MethodPost, c.snapURL, bytes.NewReader(body), header)
 	if err != nil {
-		return domain.PaymentSession{}, callError(ctx, "send request: %v", err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
-	if err != nil {
-		return domain.PaymentSession{}, callError(ctx, "read HTTP %d response: %v", res.StatusCode, err)
+		return domain.PaymentSession{}, err
 	}
 	var out snapResponse
 	decodeErr := json.Unmarshal(raw, &out)
 
 	switch {
-	case res.StatusCode != http.StatusCreated:
+	case status != http.StatusCreated:
 		detail := strings.Join(out.ErrorMessages, "; ")
 		if detail == "" {
-			detail = http.StatusText(res.StatusCode)
+			detail = http.StatusText(status)
 		}
-		return domain.PaymentSession{}, gatewayError("HTTP %d: %s", res.StatusCode, detail)
+		return domain.PaymentSession{}, gatewayError("HTTP %d: %s", status, detail)
 	case decodeErr != nil:
 		return domain.PaymentSession{}, gatewayError("HTTP 201 response is not valid JSON: %v", decodeErr)
 	case out.Token == "" || out.RedirectURL == "":
@@ -177,6 +167,35 @@ func (c *Client) newSnapRequest(req domain.PaymentSessionRequest) ([]byte, error
 		return nil, fmt.Errorf("midtrans: encode request: %w", err)
 	}
 	return body, nil
+}
+
+// call mengirim satu request ke Midtrans dengan Basic Auth server key dan batas waktu Timeout,
+// lalu membaca response-nya (maks. maxResponseBytes). header boleh nil. Kode HTTP selain 2xx
+// bukan error di sini: arti tiap kode berbeda per endpoint, jadi diputuskan pemanggil.
+func (c *Client) call(ctx context.Context, method, url string, body io.Reader, header http.Header) (int, []byte, error) {
+	callCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(callCtx, method, url, body)
+	if err != nil {
+		return 0, nil, fmt.Errorf("midtrans: build request: %w", err)
+	}
+	for name, values := range header {
+		req.Header[name] = values
+	}
+	req.SetBasicAuth(c.cfg.ServerKey, "") // "Basic " + base64("<server key>:")
+	req.Header.Set("Accept", "application/json")
+
+	res, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, callError(ctx, "send request: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
+	if err != nil {
+		return 0, nil, callError(ctx, "read HTTP %d response: %v", res.StatusCode, err)
+	}
+	return res.StatusCode, raw, nil
 }
 
 // callError membedakan ctx pemanggil yang selesai (request client batal atau habis waktu) dari
