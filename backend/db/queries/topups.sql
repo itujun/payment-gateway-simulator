@@ -1,0 +1,21 @@
+-- name: CreateTopup :one
+-- order_id = id baris ini (UUIDv7, 36 karakter). uuidv7() dipanggil sekali di subquery supaya
+-- kedua kolom berisi nilai yang sama. created_at dari database dipakai juga sebagai awal masa
+-- berlaku sesi Snap, jadi keduanya selalu cocok.
+INSERT INTO topups (id, wallet_id, order_id, amount)
+SELECT new_topup.id, @wallet_id::uuid, new_topup.id::text, @amount::numeric
+FROM (SELECT uuidv7() AS id) AS new_topup
+RETURNING *;
+
+-- name: AttachTopupPaymentSession :execrows
+-- Bersyarat status = 'pending' dalam satu statement, jadi aman terhadap notifikasi yang mengubah
+-- status bersamaan tanpa lock eksplisit. 0 baris = top-up tidak ada atau sudah bukan pending.
+UPDATE topups
+SET snap_token = @snap_token::text, redirect_url = @redirect_url::text, updated_at = now()
+WHERE id = @id AND status = 'pending';
+
+-- name: MarkTopupFailed :execrows
+-- Dipanggil bila Snap API gagal. Status final (paid, expired) tidak pernah ditimpa.
+UPDATE topups
+SET status = 'failed', updated_at = now()
+WHERE id = $1 AND status = 'pending';

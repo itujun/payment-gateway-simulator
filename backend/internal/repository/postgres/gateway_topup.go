@@ -1,0 +1,88 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// TopupRepository mengimplementasikan domain.TopupRepository di atas tabel topups (top-up lewat
+// Midtrans). Top-up simulasi tidak memakai tabel ini; lihat WalletRepository.SimulatedTopup.
+type TopupRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewTopupRepository membuat TopupRepository di atas pool yang sudah terhubung.
+func NewTopupRepository(pool *pgxpool.Pool) *TopupRepository {
+	return &TopupRepository{pool: pool}
+}
+
+// CreateTopup mencatat top-up pending. Tanpa transaction dan lock: saldo tidak berubah, dan FK ke
+// wallets sudah memastikan walletID ada. Status akun dicek pemanggil sebelumnya.
+func (r *TopupRepository) CreateTopup(ctx context.Context, walletID uuid.UUID, amount domain.Money) (domain.Topup, error) {
+	row, err := sqlcgen.New(r.pool).CreateTopup(ctx, sqlcgen.CreateTopupParams{
+		WalletID: walletID,
+		Amount:   numericFromMoney(amount),
+	})
+	if err != nil {
+		return domain.Topup{}, fmt.Errorf("create topup: %w", err)
+	}
+	return toDomainTopup(row)
+}
+
+// AttachPaymentSession menyimpan sesi Snap. 0 baris berubah berarti ErrTopupNotPending.
+func (r *TopupRepository) AttachPaymentSession(ctx context.Context, id uuid.UUID, session domain.PaymentSession) error {
+	n, err := sqlcgen.New(r.pool).AttachTopupPaymentSession(ctx, sqlcgen.AttachTopupPaymentSessionParams{
+		ID:          id,
+		SnapToken:   session.Token,
+		RedirectURL: session.RedirectURL,
+	})
+	if err != nil {
+		return fmt.Errorf("attach topup %s payment session: %w", id, err)
+	}
+	if n == 0 {
+		return domain.ErrTopupNotPending
+	}
+	return nil
+}
+
+// MarkTopupFailed mengubah top-up pending menjadi failed. 0 baris berubah berarti ErrTopupNotPending.
+func (r *TopupRepository) MarkTopupFailed(ctx context.Context, id uuid.UUID) error {
+	n, err := sqlcgen.New(r.pool).MarkTopupFailed(ctx, id)
+	if err != nil {
+		return fmt.Errorf("mark topup %s failed: %w", id, err)
+	}
+	if n == 0 {
+		return domain.ErrTopupNotPending
+	}
+	return nil
+}
+
+// toDomainTopup menyalin baris topups ke entitas domain, dengan semua waktu dalam UTC. Error hanya
+// muncul bila amount tidak bisa diubah ke Money tanpa kehilangan nilai.
+func toDomainTopup(t sqlcgen.Topup) (domain.Topup, error) {
+	amount, err := moneyFromNumeric(t.Amount)
+	if err != nil {
+		return domain.Topup{}, fmt.Errorf("topup %s amount: %w", t.ID, err)
+	}
+	topup := domain.Topup{
+		ID:          t.ID,
+		WalletID:    t.WalletID,
+		OrderID:     t.OrderID,
+		Amount:      amount,
+		Status:      domain.TopupStatus(t.Status),
+		SnapToken:   t.SnapToken,
+		RedirectURL: t.RedirectURL,
+		CreatedAt:   t.CreatedAt.UTC(),
+		UpdatedAt:   t.UpdatedAt.UTC(),
+	}
+	if t.PaidAt != nil {
+		// new(nilai) (Go 1.26+) membuat pointer ke salinan nilai, jadi waktu asli tidak ikut berubah.
+		topup.PaidAt = new(t.PaidAt.UTC())
+	}
+	return topup, nil
+}

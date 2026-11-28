@@ -33,6 +33,19 @@ type RefreshToken struct {
 	CreatedAt time.Time
 }
 
+type Topup struct {
+	ID          uuid.UUID
+	WalletID    uuid.UUID
+	OrderID     string
+	Amount      pgtype.Numeric
+	Status      string
+	SnapToken   *string
+	RedirectURL *string
+	PaidAt      *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type Transaction struct {
 	ID           uuid.UUID
 	WalletID     *uuid.UUID

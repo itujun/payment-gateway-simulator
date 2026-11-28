@@ -40,6 +40,10 @@ var ErrRecipientNotFound = errors.New("recipient not found")
 // ErrReferenceReused berarti reference ID sudah tercatat untuk operasi dengan isi berbeda.
 var ErrReferenceReused = errors.New("reference already used")
 
+// ErrTopupNotPending berarti top-up tidak ada, atau statusnya sudah bukan pending sehingga
+// tidak bisa diubah lagi.
+var ErrTopupNotPending = errors.New("top-up not pending")
+
 // ErrRefreshTokenNotFound berarti refresh token tidak dikenal atau sudah kedaluwarsa.
 var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 

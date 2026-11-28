@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,4 +25,60 @@ type SimulatedTopup struct {
 	Amount       Money
 	BalanceAfter Money
 	CreatedAt    time.Time
+}
+
+// TopupStatus adalah status top-up lewat Midtrans. Hanya pending yang bisa berubah; paid, failed,
+// dan expired sudah final.
+type TopupStatus string
+
+// Status top-up. Nilainya sama dengan CHECK kolom topups.status.
+const (
+	// TopupPending: menunggu pembayaran di halaman Midtrans.
+	TopupPending TopupStatus = "pending"
+	// TopupPaid: pembayaran terverifikasi dan saldo sudah bertambah.
+	TopupPaid TopupStatus = "paid"
+	// TopupFailed: sesi pembayaran gagal dibuat di Midtrans, jadi top-up tidak bisa dibayar.
+	TopupFailed TopupStatus = "failed"
+	// TopupExpired: batas waktu bayar lewat tanpa pembayaran.
+	TopupExpired TopupStatus = "expired"
+)
+
+// Topup adalah top-up saldo lewat Midtrans Snap. Saldo wallet tidak berubah saat Topup dibuat;
+// saldo baru bertambah setelah notifikasi Midtrans terverifikasi.
+type Topup struct {
+	ID       uuid.UUID
+	WalletID uuid.UUID
+	// OrderID dikirim ke Midtrans dan dipakai mencocokkan notifikasinya. Sama dengan ID.String().
+	OrderID string
+	Amount  Money
+	Status  TopupStatus
+	// SnapToken dan RedirectURL nil sampai sesi pembayaran Snap berhasil dibuat.
+	SnapToken   *string
+	RedirectURL *string
+	// PaidAt nil kecuali Status TopupPaid.
+	PaidAt    *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// PaymentSession adalah sesi pembayaran Snap untuk satu top-up.
+type PaymentSession struct {
+	// Token dipakai popup snap.js; RedirectURL membuka halaman pembayaran Midtrans.
+	Token       string
+	RedirectURL string
+}
+
+// TopupRepository menyimpan top-up lewat Midtrans.
+type TopupRepository interface {
+	// CreateTopup mencatat top-up pending sebesar amount untuk walletID, sebelum Midtrans
+	// dipanggil, supaya notifikasi apa pun selalu menemukan barisnya. Saldo tidak berubah.
+	CreateTopup(ctx context.Context, walletID uuid.UUID, amount Money) (Topup, error)
+
+	// AttachPaymentSession menyimpan sesi Snap ke top-up id. ErrTopupNotPending bila top-up
+	// tidak ada atau statusnya sudah bukan pending.
+	AttachPaymentSession(ctx context.Context, id uuid.UUID, session PaymentSession) error
+
+	// MarkTopupFailed menandai top-up id gagal karena sesi Snap tidak bisa dibuat.
+	// ErrTopupNotPending bila top-up tidak ada atau statusnya sudah bukan pending.
+	MarkTopupFailed(ctx context.Context, id uuid.UUID) error
 }
