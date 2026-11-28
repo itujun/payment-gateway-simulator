@@ -93,6 +93,13 @@ type PaymentSessionRequest struct {
 	Expiry    time.Duration
 }
 
+// PaymentNotification adalah notifikasi gateway yang signature-nya sudah terverifikasi.
+// Isinya sengaja hanya order ID: notifikasi cuma pemicu, sedangkan status dan nominal selalu
+// ditanyakan ulang ke gateway, karena notifikasi lama yang sah bisa dikirim ulang kapan saja.
+type PaymentNotification struct {
+	OrderID string
+}
+
 // PaymentGateway membuat sesi pembayaran di gateway pembayaran (Midtrans Snap).
 type PaymentGateway interface {
 	// CreatePaymentSession membuat sesi pembayaran untuk req. Semua kegagalan dari sisi gateway

@@ -48,6 +48,14 @@ var ErrTopupNotPending = errors.New("top-up not pending")
 // pembayaran: tidak menjawab tepat waktu, menolak permintaan, atau membalas dengan response rusak.
 var ErrPaymentGatewayUnavailable = errors.New("payment gateway unavailable")
 
+// ErrInvalidNotification berarti body notifikasi gateway bukan JSON yang sah, atau field yang
+// dibutuhkan untuk verifikasi tidak ada atau bukan teks.
+var ErrInvalidNotification = errors.New("invalid payment notification")
+
+// ErrInvalidNotificationSignature berarti signature notifikasi tidak cocok, jadi notifikasi itu
+// bukan dari gateway atau isinya sudah diubah.
+var ErrInvalidNotificationSignature = errors.New("invalid payment notification signature")
+
 // ErrRefreshTokenNotFound berarti refresh token tidak dikenal atau sudah kedaluwarsa.
 var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 
