@@ -54,7 +54,7 @@ curl http://localhost:8080/api/v1/health   # {"status":"OK"}, proses berjalan
 curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL dan Redis terjangkau
 ```
 
-Dokumentasi API interaktif (Swagger UI) ada di <http://localhost:8080/api/docs/>. Login lewat `POST /auth/login`, lalu tempel `Bearer <access_token>` di **Authorize** untuk mencoba route yang wajib login. Untuk mengisi saldo wallet baru, login sebagai `user` lalu panggil `POST /wallet/topup/simulated` dengan header `Idempotency-Key` dan body seperti `{"amount":"50000"}` (butuh `ENABLE_SIMULATED_TOPUP=true`).
+Dokumentasi API interaktif (Swagger UI) ada di <http://localhost:8080/api/docs/>. Login lewat `POST /auth/login`, lalu tempel `Bearer <access_token>` di **Authorize** untuk mencoba route yang wajib login. Untuk mengisi saldo wallet baru, login sebagai `user` lalu panggil `POST /wallet/topup/simulated` dengan header `Idempotency-Key` dan body seperti `{"amount":"50000"}` (butuh `ENABLE_SIMULATED_TOPUP=true`). Untuk top-up lewat halaman pembayaran Midtrans sungguhan, lihat bagian berikutnya.
 
 Untuk melihat frontend, nyalakan dev server (`/api` diteruskan ke port 8080):
 
@@ -67,6 +67,24 @@ npm run dev
 Buka `http://localhost:5173` lalu tekan **Cek API**.
 
 Matikan semuanya dengan `docker compose down`. Tambahkan `-v` untuk ikut menghapus volume database.
+
+## Top-up lewat Midtrans Sandbox (Opsional)
+
+Top-up sungguhan berjalan lewat Midtrans Sandbox: tidak ada uang asli yang berpindah, tetapi halaman pembayaran, notifikasi, dan signature-nya milik Midtrans sendiri. Saldo baru berubah setelah PayWaySim menerima notifikasi, memeriksa signature-nya, dan menanyakan ulang status pembayaran ke Midtrans.
+
+1. Buat akun Sandbox [Midtrans](https://dashboard.sandbox.midtrans.com) (gratis), lalu isi server key (`SB-Mid-server-...`) di `.env` sebagai `MIDTRANS_SERVER_KEY`.
+2. Midtrans harus bisa menjangkau komputermu. Nyalakan tunnel ke port API, misalnya dengan domain statis ngrok:
+
+   ```bash
+   ngrok http --url=<domain-kamu>.ngrok-free.dev 8080
+   ```
+
+3. Isi `MIDTRANS_NOTIFICATION_URL=https://<domain-kamu>.ngrok-free.dev/api/v1/webhooks/midtrans` di `.env`, lalu jalankan `docker compose up -d` supaya API dinyalakan ulang dengan nilai baru.
+4. Login sebagai `user` lalu panggil `POST /wallet/topup` dengan body seperti `{"amount":"50000"}` (rupiah utuh, Rp10.000 sampai Rp10.000.000, tanpa `Idempotency-Key`). Response-nya top-up `pending` dengan `redirect_url`; saldo belum berubah.
+5. Buka `redirect_url`, pilih metode seperti BCA Virtual Account, lalu bayar di [simulator Midtrans Sandbox](https://simulator.sandbox.midtrans.com).
+6. Midtrans mengirim notifikasi ke `POST /api/v1/webhooks/midtrans`. `GET /wallet` kini menunjukkan saldo baru, dan `GET /wallet/transactions` menampilkan entri `topup`. Notifikasi yang terulang tidak pernah menambah saldo dua kali.
+
+Link pembayaran berlaku 60 menit; pembayaran yang kedaluwarsa atau dibatalkan menandai top-up `expired` atau `failed` tanpa menyentuh saldo. Tanpa `MIDTRANS_SERVER_KEY`, kedua route Midtrans menjawab 404 dan top-up simulasi di atas tetap tersedia.
 
 ## Development Tanpa Docker untuk API
 
@@ -125,7 +143,7 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `ENABLE_SIMULATED_TOPUP` | Opsional, `true` atau `false` (bawaan). Memasang `POST /wallet/topup/simulated`, yang menambah saldo wallet pemanggil tanpa pembayaran (rupiah utuh, Rp10.000 sampai Rp10.000.000, 10 per menit per user). Jalur cadangan demo bila Midtrans Sandbox tidak bisa diakses; bila mati, route tidak ada (404). Menyala di `.env.example` dan compose untuk kerja lokal |
 | `MIDTRANS_SERVER_KEY` | Server key Midtrans (Dashboard → Settings → Access Keys; key sandbox berawalan `SB-Mid-`). Rahasia: dipakai untuk Basic Auth Snap API dan signature webhook. Opsional di development: kosong berarti top-up Midtrans mati, jadi stack tetap jalan tanpa akun Midtrans. Wajib bila `APP_ENV=production` |
 | `MIDTRANS_ENV` | `sandbox` (bawaan) atau `production`. Terpisah dari `APP_ENV`: PayWaySim yang sudah di-deploy tetap memakai sandbox, jadi tidak ada uang asli yang berpindah. Key sandbox dengan `production` ditolak saat startup |
-| `MIDTRANS_NOTIFICATION_URL` | Opsional. URL `https://` lengkap yang dihubungi Midtrans setelah pembayaran, dikirim per transaksi (`X-Override-Notification`). Untuk kerja lokal, pakai tunnel seperti ngrok. Kosong berarti memakai Notification URL di dashboard Midtrans |
+| `MIDTRANS_NOTIFICATION_URL` | Opsional. URL `https://` lengkap yang dihubungi Midtrans setelah pembayaran, dikirim per transaksi (`X-Override-Notification`); path-nya `/api/v1/webhooks/midtrans`. Untuk kerja lokal, pakai tunnel seperti ngrok. Kosong berarti memakai Notification URL di dashboard Midtrans |
 | `MIDTRANS_FINISH_URL` | Opsional. Halaman frontend `http://` atau `https://` lengkap, tujuan browser setelah selesai di Snap. Kosong berarti memakai Finish URL di dashboard Midtrans |
 | `MIDTRANS_TIMEOUT` | Opsional, bawaan `8s`. Batas waktu satu panggilan ke API Midtrans, lebih dari 0 dan maksimal `15s` |
 

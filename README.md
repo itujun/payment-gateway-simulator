@@ -54,7 +54,7 @@ curl http://localhost:8080/api/v1/health   # {"status":"OK"}, the process is run
 curl http://localhost:8080/api/v1/ready    # {"status":"OK"}, PostgreSQL and Redis are reachable
 ```
 
-The interactive API docs (Swagger UI) are at <http://localhost:8080/api/docs/>. Log in through `POST /auth/login`, then paste `Bearer <access_token>` into **Authorize** to try routes that need a login. To give a new wallet some balance, log in as a `user` and call `POST /wallet/topup/simulated` with an `Idempotency-Key` header and a body such as `{"amount":"50000"}` (needs `ENABLE_SIMULATED_TOPUP=true`).
+The interactive API docs (Swagger UI) are at <http://localhost:8080/api/docs/>. Log in through `POST /auth/login`, then paste `Bearer <access_token>` into **Authorize** to try routes that need a login. To give a new wallet some balance, log in as a `user` and call `POST /wallet/topup/simulated` with an `Idempotency-Key` header and a body such as `{"amount":"50000"}` (needs `ENABLE_SIMULATED_TOPUP=true`). To top up through a real Midtrans payment page instead, see the next section.
 
 To see the frontend, start the dev server (it proxies `/api` to port 8080):
 
@@ -67,6 +67,24 @@ npm run dev
 Open `http://localhost:5173` and press **Cek API**.
 
 Stop everything with `docker compose down`. Add `-v` to also delete the database volume.
+
+## Midtrans Sandbox Top-ups (Optional)
+
+Real top-ups go through Midtrans Sandbox: no real money moves, but the payment page, the notification, and its signature are Midtrans' own. The balance changes only after PayWaySim receives the notification, checks its signature, and asks Midtrans for the payment status again.
+
+1. Create a free [Midtrans](https://dashboard.sandbox.midtrans.com) Sandbox account and put the server key (`SB-Mid-server-...`) in `.env` as `MIDTRANS_SERVER_KEY`.
+2. Midtrans must be able to reach your machine. Start a tunnel to the API port, for example with an ngrok static domain:
+
+   ```bash
+   ngrok http --url=<your-domain>.ngrok-free.dev 8080
+   ```
+
+3. Set `MIDTRANS_NOTIFICATION_URL=https://<your-domain>.ngrok-free.dev/api/v1/webhooks/midtrans` in `.env`, then run `docker compose up -d` so the API restarts with the new values.
+4. Log in as a `user` and call `POST /wallet/topup` with a body such as `{"amount":"50000"}` (whole rupiah, Rp10,000 to Rp10,000,000, no `Idempotency-Key`). The response is a `pending` top-up with a `redirect_url`; the balance has not changed yet.
+5. Open `redirect_url`, pick a method such as BCA Virtual Account, and pay it in the [Midtrans Sandbox simulator](https://simulator.sandbox.midtrans.com).
+6. Midtrans sends the notification to `POST /api/v1/webhooks/midtrans`. `GET /wallet` now shows the new balance, and `GET /wallet/transactions` shows a `topup` entry. A repeated notification never adds the balance twice.
+
+The payment link expires after 60 minutes; an expired or cancelled payment marks the top-up `expired` or `failed` without touching the balance. Without `MIDTRANS_SERVER_KEY`, both Midtrans routes return 404 and the simulated top-up above stays available.
 
 ## Development Without Docker for the API
 
@@ -125,7 +143,7 @@ The API reads its configuration from environment variables and refuses to start 
 | `ENABLE_SIMULATED_TOPUP` | Optional, `true` or `false` (default). Adds `POST /wallet/topup/simulated`, which adds balance to the caller's wallet without any payment (whole rupiah, Rp10,000 to Rp10,000,000, 10 per minute per user). A demo fallback for when Midtrans Sandbox is unavailable; when off, the route does not exist (404). On in `.env.example` and compose for local work |
 | `MIDTRANS_SERVER_KEY` | Midtrans server key (Dashboard → Settings → Access Keys; sandbox keys start with `SB-Mid-`). Secret: used for Snap API Basic Auth and webhook signatures. Optional in development, where empty turns Midtrans top-ups off so the stack runs without a Midtrans account; required when `APP_ENV=production` |
 | `MIDTRANS_ENV` | `sandbox` (default) or `production`. Separate from `APP_ENV`: a deployed PayWaySim still uses the sandbox, so no real money moves. A sandbox key with `production` is rejected at startup |
-| `MIDTRANS_NOTIFICATION_URL` | Optional. Absolute `https://` URL that Midtrans calls after a payment, sent per transaction (`X-Override-Notification`). For local work, use a tunnel such as ngrok. Empty uses the Notification URL in the Midtrans dashboard |
+| `MIDTRANS_NOTIFICATION_URL` | Optional. Absolute `https://` URL that Midtrans calls after a payment, sent per transaction (`X-Override-Notification`); its path is `/api/v1/webhooks/midtrans`. For local work, use a tunnel such as ngrok. Empty uses the Notification URL in the Midtrans dashboard |
 | `MIDTRANS_FINISH_URL` | Optional. Absolute `http://` or `https://` frontend page the browser returns to after Snap. Empty uses the Finish URL in the Midtrans dashboard |
 | `MIDTRANS_TIMEOUT` | Optional, default `8s`. Time limit for one Midtrans API call, above 0 and at most `15s` |
 
