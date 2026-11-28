@@ -22,17 +22,29 @@ import (
 const topupPath = "/api/v1/wallet/topup"
 
 // fakeTopupService mengembalikan result atau err, dan mencatat input yang diterima.
+// notification/notificationErr dikembalikan HandleNotification.
 type fakeTopupService struct {
 	result wallet.TopupResult
 	err    error
 	got    wallet.TopupInput
 	calls  int
+
+	notification      wallet.NotificationResult
+	notificationErr   error
+	notificationBody  string
+	notificationCalls int
 }
 
 func (f *fakeTopupService) CreateTopup(_ context.Context, in wallet.TopupInput) (wallet.TopupResult, error) {
 	f.calls++
 	f.got = in
 	return f.result, f.err
+}
+
+func (f *fakeTopupService) HandleNotification(_ context.Context, body []byte) (wallet.NotificationResult, error) {
+	f.notificationCalls++
+	f.notificationBody = string(body)
+	return f.notification, f.notificationErr
 }
 
 // newGatewayTopupRouter merakit router dengan top-up Midtrans menyala (service tidak nil) atau

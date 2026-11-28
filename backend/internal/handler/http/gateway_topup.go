@@ -15,9 +15,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// TopupService membuat top-up lewat Midtrans. Di production diisi *wallet.TopupService.
+// TopupService membuat top-up lewat Midtrans dan memproses notifikasinya. Di production diisi
+// *wallet.TopupService.
 type TopupService interface {
 	CreateTopup(ctx context.Context, in wallet.TopupInput) (wallet.TopupResult, error)
+	HandleNotification(ctx context.Context, body []byte) (wallet.NotificationResult, error)
 }
 
 type topupHandler struct {

@@ -51,8 +51,9 @@ type Dependencies struct {
 	// EnableSimulatedTopup memasang POST /api/v1/wallet/topup/simulated, jalur cadangan demo
 	// yang menambah saldo tanpa pembayaran. Mati berarti route tidak ada sama sekali (404).
 	EnableSimulatedTopup bool
-	// Topup membuat top-up lewat Midtrans. nil berarti top-up Midtrans mati (MIDTRANS_SERVER_KEY
-	// kosong di development): POST /api/v1/wallet/topup tidak dipasang (404).
+	// Topup membuat top-up lewat Midtrans dan memproses notifikasinya. nil berarti top-up Midtrans
+	// mati (MIDTRANS_SERVER_KEY kosong di development): POST /api/v1/wallet/topup dan
+	// POST /api/v1/webhooks/midtrans tidak dipasang (404).
 	Topup TopupService
 }
 
@@ -144,6 +145,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	if deps.Topup != nil {
 		topupHandler := &topupHandler{topups: deps.Topup}
 		walletRoutes.POST("/topup", limit(ruleTopupUser, middleware.ByUser), topupHandler.create)
+		// Dipanggil server Midtrans: tanpa Auth (keaslian dari signature) dan tanpa rate limit
+		// (IP Midtrans berganti-ganti, dan retry-nya tidak boleh ditolak 429).
+		api.POST("/webhooks/midtrans", topupHandler.notification)
 	}
 
 	return router, nil

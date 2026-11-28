@@ -77,6 +77,8 @@ var routePolicy = map[string]policy{
 	},
 	// Tanpa idempotency: top-up Midtrans tidak memindahkan saldo (lihat router.go).
 	"POST /api/v1/wallet/topup": {roles: []domain.Role{domain.RoleUser}, limits: limited("topup-user")},
+	// Publik: dipanggil server Midtrans, keasliannya dijaga signature.
+	"POST /api/v1/webhooks/midtrans": {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {

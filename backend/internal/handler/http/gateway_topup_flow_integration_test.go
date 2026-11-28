@@ -12,21 +12,35 @@ import (
 	"time"
 
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/external/midtrans"
 )
 
-// Test di file ini menjalankan top-up Midtrans dari request HTTP sampai PostgreSQL asli. Midtrans
-// diganti flowGateway (klien aslinya sudah diuji di package midtrans dan lewat smoke test ke
-// sandbox). Yang dibuktikan: baris topups ditulis sebelum Midtrans dipanggil, sesi Snap tersimpan,
-// gateway yang gagal meninggalkan baris failed, dan saldo tidak pernah berubah di sini.
+// Test di file ini menjalankan top-up Midtrans dari request HTTP sampai PostgreSQL asli. Snap dan
+// status API diganti flowGateway (klien aslinya sudah diuji di package midtrans dan lewat smoke
+// test ke sandbox); verifikasi signature tetap memakai midtrans.Client asli. Yang dibuktikan:
+// baris topups ditulis sebelum Midtrans dipanggil, sesi Snap tersimpan, gateway yang gagal
+// meninggalkan baris failed, saldo tidak pernah berubah di sini, dan notifikasi mengubah baris
+// hanya sesuai status dari status API.
 
-// flowGateway meniru Midtrans Snap: memberi sesi berisi order ID, atau err bila diisi, dan
-// mencatat setiap permintaan.
+// flowServerKey adalah server key palsu untuk menandatangani notifikasi di test alur.
+const flowServerKey = "SB-Mid-server-FlowTestOnlyNotARealKey"
+
+// flowMidtrans memverifikasi notifikasi dengan kode asli (tanpa jaringan).
+var flowMidtrans = midtrans.New(midtrans.Config{ServerKey: flowServerKey})
+
+// flowGateway meniru Midtrans: Snap memberi sesi berisi order ID (atau err bila diisi) dan mencatat
+// setiap permintaan; status API menjawab dari statuses. Notifikasi diverifikasi kode asli.
 type flowGateway struct {
 	err      error
 	requests []domain.PaymentSessionRequest
 	// onCall, bila diisi, dijalankan di dalam panggilan: test bisa memeriksa database tepat saat
 	// Midtrans dipanggil, bukan sesudahnya.
 	onCall func(req domain.PaymentSessionRequest)
+
+	// statuses adalah jawaban status API per order ID; tanpa entri = ErrPaymentNotFound.
+	// statusErr, bila diisi, menggantikan semua jawaban (Midtrans tidak bisa ditanya).
+	statuses  map[string]domain.PaymentStatus
+	statusErr error
 }
 
 func (g *flowGateway) CreatePaymentSession(_ context.Context, req domain.PaymentSessionRequest) (domain.PaymentSession, error) {
@@ -43,15 +57,19 @@ func (g *flowGateway) CreatePaymentSession(_ context.Context, req domain.Payment
 	}, nil
 }
 
-// errNoWebhookRoute: route webhook belum ada (T1.14c-2), jadi test alur belum memakai dua method ini.
-var errNoWebhookRoute = errors.New("flowGateway: webhook route is not wired yet")
-
-func (g *flowGateway) VerifyNotification([]byte) (domain.PaymentNotification, error) {
-	return domain.PaymentNotification{}, errNoWebhookRoute
+func (g *flowGateway) VerifyNotification(body []byte) (domain.PaymentNotification, error) {
+	return flowMidtrans.VerifyNotification(body)
 }
 
-func (g *flowGateway) GetPaymentStatus(context.Context, string) (domain.PaymentStatus, error) {
-	return domain.PaymentStatus{}, errNoWebhookRoute
+func (g *flowGateway) GetPaymentStatus(_ context.Context, orderID string) (domain.PaymentStatus, error) {
+	if g.statusErr != nil {
+		return domain.PaymentStatus{}, g.statusErr
+	}
+	status, ok := g.statuses[orderID]
+	if !ok {
+		return domain.PaymentStatus{}, domain.ErrPaymentNotFound
+	}
+	return status, nil
 }
 
 // flowGatewayTopup dibaca lewat struct lokal, bukan topupResponse, supaya nama field yang berubah ketahuan.

@@ -960,6 +960,70 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/webhooks/midtrans": {
+            "post": {
+                "description": "Called by Midtrans servers, not by users. The body is Midtrans' HTTP notification; it is verified with\nsignature_key = SHA512(order_id + status_code + gross_amount + server key), then the payment status is read again\nfrom Midtrans' status API. Returns 200 for anything a retry would not change (applied, duplicate, still pending,\nor an anomaly that is logged for review), and a non-2xx status when Midtrans should retry or the notification is not genuine.\nThe route only exists when Midtrans is configured (otherwise 404 NOT_FOUND).",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "webhooks"
+                ],
+                "summary": "Receive a Midtrans payment notification",
+                "parameters": [
+                    {
+                        "description": "Midtrans HTTP notification (order_id, status_code, gross_amount, signature_key, ...)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Notification handled"
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "INVALID_SIGNATURE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "TOPUP_NOT_FOUND, or NOT_FOUND (Midtrans is not configured)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "PAYMENT_GATEWAY_ERROR (Midtrans status API failed; Midtrans retries the notification)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {

@@ -20,6 +20,8 @@ const (
 	codeInsufficientBalance = "INSUFFICIENT_BALANCE"
 	codeBalanceLimit        = "BALANCE_LIMIT_EXCEEDED"
 	codePaymentGateway      = "PAYMENT_GATEWAY_ERROR"
+	codeInvalidSignature    = "INVALID_SIGNATURE"
+	codeTopupNotFound       = "TOPUP_NOT_FOUND"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge
