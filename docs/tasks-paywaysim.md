@@ -26,7 +26,7 @@
 
 ## Fase 1 — Auth + Wallet Inti
 
-*23 task — fondasi identitas & saldo, termasuk integrasi Midtrans Sandbox. T4.2, T4.5, T2.5, T4.6, dan T4.7 dimajukan ke sini.*
+*21 task — fondasi identitas & saldo, termasuk integrasi Midtrans Sandbox. T4.2, T4.5, dan T2.5 dimajukan ke sini. T4.6 dan T4.7 sempat dimajukan, lalu dikembalikan ke Fase 4; webhook Midtrans memakai URL publik ngrok ke backend lokal.*
 
 | ID | Task | Ukuran |
 |---|---|---|
@@ -47,9 +47,7 @@
 | T1.16 | Endpoint "Top-up Simulasi Instan" (jalur cadangan demo, di balik feature flag) | S |
 | T1.17 | Endpoint riwayat transaksi (paginated + filter tipe/tanggal) | S |
 | T1.18 | Integration test wallet dengan testcontainers-go | M |
-| T4.6 | Deployment ke VPS — provisioning, domain, TLS (Caddy) (dimajukan: URL publik untuk webhook Midtrans) | M |
-| T4.7 | CI/CD deploy pipeline (build image → push → deploy) (dimajukan) | M |
-| T1.12 | Setup akun developer Midtrans + baca dokumentasi Snap API | S |
+| T1.12 | Setup akun developer Midtrans + baca dokumentasi Snap API + tunnel ngrok untuk webhook lokal | S |
 | T1.13 | Tabel `topups` + endpoint create top-up transaction (panggil Snap API Midtrans) | M |
 | T1.14 | Endpoint webhook receiver dari Midtrans + verifikasi signature | M |
 | T1.15 | Logic credit saldo setelah webhook Midtrans terverifikasi (atomik, aman dari notifikasi ganda) | M |
@@ -98,13 +96,15 @@
 
 ## Fase 4 — Hardening
 
-*5 task — siap production & siap didemokan. T4.2, T4.5, T4.6, dan T4.7 sudah dikerjakan di Fase 1.*
+*7 task — siap production & siap didemokan. T4.2 dan T4.5 sudah dikerjakan di Fase 1. Deploy (T4.6, T4.7) dikerjakan setelah semua fitur selesai dan sebelum README final, karena README butuh link demo.*
 
 | ID | Task | Ukuran |
 |---|---|---|
 | T4.1 | Naikkan test coverage di area kritis (wallet, refund, idempotency) — review gap | M |
 | T4.3 | Load/concurrency test terdokumentasi (50–100 concurrent transfer/refund) | M |
 | T4.4 | Setup observability (zap terstruktur, opsional Grafana Loki seperti project RBAC) | M |
+| T4.6 | Deployment ke VPS — provisioning, domain, TLS (Caddy) | M |
+| T4.7 | CI/CD deploy pipeline (build image → push → deploy) | M |
 | T4.8 | README final — rationale arsitektur, cara demo, akun contoh | S |
 | T4.9 | Review akhir terhadap Definition of Done di PRD | S |
 
