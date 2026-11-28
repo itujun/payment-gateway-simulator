@@ -82,3 +82,20 @@ type TopupRepository interface {
 	// ErrTopupNotPending bila top-up tidak ada atau statusnya sudah bukan pending.
 	MarkTopupFailed(ctx context.Context, id uuid.UUID) error
 }
+
+// PaymentSessionRequest adalah permintaan membuat sesi pembayaran untuk satu top-up.
+type PaymentSessionRequest struct {
+	OrderID string
+	// Amount wajib rupiah utuh: gateway (Midtrans) tidak menerima sen untuk IDR.
+	Amount Money
+	// StartTime dan Expiry menentukan batas bayar: StartTime + Expiry. Expiry dalam menit utuh.
+	StartTime time.Time
+	Expiry    time.Duration
+}
+
+// PaymentGateway membuat sesi pembayaran di gateway pembayaran (Midtrans Snap).
+type PaymentGateway interface {
+	// CreatePaymentSession membuat sesi pembayaran untuk req. Semua kegagalan dari sisi gateway
+	// (timeout, ditolak, response rusak) dibungkus ErrPaymentGatewayUnavailable.
+	CreatePaymentSession(ctx context.Context, req PaymentSessionRequest) (PaymentSession, error)
+}

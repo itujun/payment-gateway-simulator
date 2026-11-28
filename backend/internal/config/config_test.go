@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -14,6 +15,8 @@ const (
 	testWebhookSecretKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	// base64 dari "abcdef0123456789abcdef0123456789" (32 byte).
 	testJWTSecret = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk="
+	// Bentuk key sandbox Midtrans, bukan key asli.
+	testMidtransServerKey = "SB-Mid-server-TestOnlyNotARealKey123"
 )
 
 func TestLoad(t *testing.T) {
@@ -44,6 +47,8 @@ func TestLoad(t *testing.T) {
 			t.Setenv("REDIS_URL", tt.redisURL)
 			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
 			t.Setenv("JWT_SECRET", testJWTSecret)
+			// Production mewajibkan server key; TestLoadMidtrans menguji aturan itu sendiri.
+			t.Setenv("MIDTRANS_SERVER_KEY", testMidtransServerKey)
 
 			cfg, err := Load()
 
@@ -254,5 +259,102 @@ func TestLoadFlags(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestLoadMidtrans(t *testing.T) {
+	// env adalah semua MIDTRANS_* plus APP_ENV; yang tidak diisi dikosongkan.
+	type env struct {
+		appEnv, serverKey, midtransEnv, notificationURL, finishURL, timeout string
+	}
+	tests := []struct {
+		name    string
+		env     env
+		want    Midtrans
+		wantErr string // potongan pesan error; kosong berarti harus berhasil
+	}{
+		{
+			name: "unset in development disables midtrans",
+			env:  env{},
+			want: Midtrans{Timeout: defaultMidtransTimeout},
+		},
+		{
+			name: "all values",
+			env: env{
+				serverKey: testMidtransServerKey, midtransEnv: "sandbox",
+				notificationURL: "https://example.ngrok-free.dev/api/v1/webhooks/midtrans",
+				finishURL:       "http://localhost:5173/user/topups/finish", timeout: "500ms",
+			},
+			want: Midtrans{
+				ServerKey:       testMidtransServerKey,
+				NotificationURL: "https://example.ngrok-free.dev/api/v1/webhooks/midtrans",
+				FinishURL:       "http://localhost:5173/user/topups/finish",
+				Timeout:         500 * time.Millisecond,
+			},
+		},
+		{
+			name: "production environment",
+			env:  env{serverKey: "Mid-server-live", midtransEnv: "production"},
+			want: Midtrans{ServerKey: "Mid-server-live", Production: true, Timeout: defaultMidtransTimeout},
+		},
+		{
+			name: "timeout at maximum",
+			env:  env{timeout: "15s"},
+			want: Midtrans{Timeout: 15 * time.Second},
+		},
+		// PayWaySim di VPS tetap memakai Midtrans Sandbox, jadi APP_ENV=production + sandbox sah.
+		{
+			name: "app production with sandbox key",
+			env:  env{appEnv: "production", serverKey: testMidtransServerKey},
+			want: Midtrans{ServerKey: testMidtransServerKey, Timeout: defaultMidtransTimeout},
+		},
+		{name: "app production without key", env: env{appEnv: "production"}, wantErr: "MIDTRANS_SERVER_KEY is required"},
+		{name: "unknown midtrans env", env: env{midtransEnv: "live"}, wantErr: "MIDTRANS_ENV must be"},
+		{name: "sandbox key on midtrans production", env: env{serverKey: testMidtransServerKey, midtransEnv: "production"}, wantErr: "sandbox key"},
+		{name: "notification url over http", env: env{notificationURL: "http://example.com/hook"}, wantErr: "MIDTRANS_NOTIFICATION_URL"},
+		{name: "relative notification url", env: env{notificationURL: "/api/v1/webhooks/midtrans"}, wantErr: "MIDTRANS_NOTIFICATION_URL"},
+		{name: "notification url without host", env: env{notificationURL: "https:///api/v1/webhooks/midtrans"}, wantErr: "MIDTRANS_NOTIFICATION_URL"},
+		{name: "finish url without scheme", env: env{finishURL: "localhost:5173/finish"}, wantErr: "MIDTRANS_FINISH_URL"},
+		{name: "finish url other scheme", env: env{finishURL: "ftp://example.com/finish"}, wantErr: "MIDTRANS_FINISH_URL"},
+		{name: "timeout without unit", env: env{timeout: "8"}, wantErr: "MIDTRANS_TIMEOUT"},
+		{name: "zero timeout", env: env{timeout: "0s"}, wantErr: "MIDTRANS_TIMEOUT"},
+		{name: "timeout above maximum", env: env{timeout: "16s"}, wantErr: "MIDTRANS_TIMEOUT"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("APP_ENV", tt.env.appEnv)
+			t.Setenv("MIDTRANS_SERVER_KEY", tt.env.serverKey)
+			t.Setenv("MIDTRANS_ENV", tt.env.midtransEnv)
+			t.Setenv("MIDTRANS_NOTIFICATION_URL", tt.env.notificationURL)
+			t.Setenv("MIDTRANS_FINISH_URL", tt.env.finishURL)
+			t.Setenv("MIDTRANS_TIMEOUT", tt.env.timeout)
+
+			cfg, err := Load()
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want an error containing %q", err, tt.wantErr)
+				}
+				// Server key rahasia, jadi tidak boleh tercetak di log startup.
+				if tt.env.serverKey != "" && strings.Contains(err.Error(), tt.env.serverKey) {
+					t.Errorf("error message leaks the server key: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.Midtrans != tt.want {
+				t.Errorf("Midtrans = %+v, want %+v", cfg.Midtrans, tt.want)
+			}
+			if got, want := cfg.Midtrans.Enabled(), tt.want.ServerKey != ""; got != want {
+				t.Errorf("Enabled() = %v, want %v", got, want)
+			}
+		})
 	}
 }

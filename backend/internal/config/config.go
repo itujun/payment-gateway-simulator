@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Nilai yang valid untuk APP_ENV.
@@ -22,6 +25,20 @@ const (
 	maxPort     = 65535
 	// Panjang kunci rahasia dalam byte: AES-256 untuk webhook secret, HMAC-SHA256 untuk JWT.
 	secretKeySize = 32
+
+	defaultMidtransTimeout = 8 * time.Second
+	// maxMidtransTimeout jauh di bawah write timeout server (30 detik di main.go), supaya error
+	// Midtrans masih sempat dijawab ke client, dan di bawah batas tunggu webhook Midtrans (15 detik).
+	maxMidtransTimeout = 15 * time.Second
+	// Key Midtrans Sandbox berawalan "SB-". Akun sandbox lama bisa punya key tanpa prefix ini,
+	// jadi yang ditolak hanya kombinasi yang pasti salah: key sandbox dengan MIDTRANS_ENV=production.
+	midtransSandboxKeyPrefix = "SB-"
+)
+
+// Nilai yang valid untuk MIDTRANS_ENV.
+const (
+	MidtransSandbox    = "sandbox"
+	MidtransProduction = "production"
 )
 
 // Config adalah seluruh konfigurasi aplikasi yang sudah tervalidasi.
@@ -42,6 +59,31 @@ type Config struct {
 	// EnableSimulatedTopup memasang endpoint top-up simulasi: saldo bertambah tanpa pembayaran,
 	// jalur cadangan demo bila Midtrans Sandbox bermasalah. Mati bila tidak diisi.
 	EnableSimulatedTopup bool
+	// Midtrans adalah koneksi ke Midtrans Snap API untuk top-up.
+	Midtrans Midtrans
+}
+
+// Midtrans adalah konfigurasi Midtrans Snap API. Lingkungan Midtrans terpisah dari APP_ENV:
+// PayWaySim di production pun tetap memakai Midtrans Sandbox (tanpa uang asli).
+type Midtrans struct {
+	// ServerKey rahasia: Basic Auth ke Snap API dan kunci signature notifikasi. Kosong hanya boleh
+	// di development, dan berarti top-up lewat Midtrans mati (lihat Enabled).
+	ServerKey string
+	// Production true bila MIDTRANS_ENV=production (API Midtrans sungguhan, uang asli).
+	Production bool
+	// NotificationURL dikirim per transaksi lewat header X-Override-Notification. Kosong berarti
+	// Midtrans memakai Notification URL di dashboard.
+	NotificationURL string
+	// FinishURL adalah halaman frontend tujuan browser setelah selesai di Snap (callbacks.finish).
+	// Kosong berarti Finish URL di dashboard.
+	FinishURL string
+	// Timeout membatasi satu panggilan HTTP ke Midtrans.
+	Timeout time.Duration
+}
+
+// Enabled melaporkan apakah top-up lewat Midtrans bisa dipakai, yaitu bila server key diisi.
+func (m Midtrans) Enabled() bool {
+	return m.ServerKey != ""
 }
 
 // Load membaca environment variable dan mengembalikan semua pelanggaran sekaligus,
@@ -57,8 +99,9 @@ func Load() (*Config, error) {
 	trustedProxies, trustedProxiesErr := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	enableAPIDocs, enableAPIDocsErr := parseFlag("ENABLE_API_DOCS")
 	enableSimulatedTopup, enableSimulatedTopupErr := parseFlag("ENABLE_SIMULATED_TOPUP")
+	midtrans, midtransErr := parseMidtrans(env)
 	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
-		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr); err != nil {
+		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, midtransErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -71,6 +114,7 @@ func Load() (*Config, error) {
 		TrustedProxies:       trustedProxies,
 		EnableAPIDocs:        enableAPIDocs,
 		EnableSimulatedTopup: enableSimulatedTopup,
+		Midtrans:             midtrans,
 	}, nil
 }
 
@@ -175,4 +219,59 @@ func parseAddrOrPrefix(entry string) (netip.Prefix, error) {
 		return netip.Prefix{}, err
 	}
 	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}
+
+// parseMidtrans membaca semua env MIDTRANS_* dan mengembalikan semua pelanggarannya sekaligus.
+// appEnv adalah hasil parseEnv: di production server key wajib, karena top-up adalah fitur utama.
+// Nilai server key tidak pernah ikut pesan error.
+func parseMidtrans(appEnv string) (Midtrans, error) {
+	m := Midtrans{
+		ServerKey:       os.Getenv("MIDTRANS_SERVER_KEY"),
+		NotificationURL: os.Getenv("MIDTRANS_NOTIFICATION_URL"),
+		FinishURL:       os.Getenv("MIDTRANS_FINISH_URL"),
+	}
+	var errs []error
+
+	switch raw := os.Getenv("MIDTRANS_ENV"); raw {
+	case "", MidtransSandbox:
+	case MidtransProduction:
+		m.Production = true
+	default:
+		errs = append(errs, fmt.Errorf("MIDTRANS_ENV must be %q or %q, got %q", MidtransSandbox, MidtransProduction, raw))
+	}
+
+	if m.ServerKey == "" && appEnv == EnvProduction {
+		errs = append(errs, errors.New("MIDTRANS_SERVER_KEY is required when APP_ENV=production"))
+	}
+	if m.Production && strings.HasPrefix(m.ServerKey, midtransSandboxKeyPrefix) {
+		errs = append(errs, errors.New("MIDTRANS_ENV=production but MIDTRANS_SERVER_KEY is a sandbox key (starts with SB-)"))
+	}
+	// Midtrans menghubungi alamat ini dari internet, jadi wajib https dan bukan alamat relatif.
+	if m.NotificationURL != "" && !isAbsoluteURL(m.NotificationURL, "https") {
+		errs = append(errs, fmt.Errorf("MIDTRANS_NOTIFICATION_URL must be an absolute https:// URL, got %q", m.NotificationURL))
+	}
+	// Yang membuka alamat ini browser user, bukan server Midtrans, jadi http (localhost) boleh.
+	if m.FinishURL != "" && !isAbsoluteURL(m.FinishURL, "http", "https") {
+		errs = append(errs, fmt.Errorf("MIDTRANS_FINISH_URL must be an absolute http:// or https:// URL, got %q", m.FinishURL))
+	}
+
+	m.Timeout = defaultMidtransTimeout
+	if raw := os.Getenv("MIDTRANS_TIMEOUT"); raw != "" {
+		timeout, err := time.ParseDuration(raw)
+		if err != nil || timeout <= 0 || timeout > maxMidtransTimeout {
+			errs = append(errs, fmt.Errorf("MIDTRANS_TIMEOUT must be a duration above 0 and at most %s (e.g. 8s), got %q", maxMidtransTimeout, raw))
+		}
+		m.Timeout = timeout
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return Midtrans{}, err
+	}
+	return m, nil
+}
+
+// isAbsoluteURL melaporkan apakah raw adalah URL lengkap (skema + host) dengan salah satu skema schemes.
+func isAbsoluteURL(raw string, schemes ...string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && slices.Contains(schemes, u.Scheme)
 }

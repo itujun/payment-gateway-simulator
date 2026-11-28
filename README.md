@@ -123,6 +123,11 @@ The API reads its configuration from environment variables and refuses to start 
 | `TRUSTED_PROXIES` | Optional. Comma-separated IPs or CIDRs of reverse proxies (e.g. Caddy) allowed to pass the real client IP via `X-Forwarded-For`. Empty means none: the client IP comes from the connection, so it cannot be spoofed with a header. `/0` is rejected |
 | `ENABLE_API_DOCS` | Optional, `true` or `false` (default). Serves Swagger UI at `/api/docs/`. On in `.env.example` and compose for local work; keep it off in production unless the docs should be public |
 | `ENABLE_SIMULATED_TOPUP` | Optional, `true` or `false` (default). Adds `POST /wallet/topup/simulated`, which adds balance to the caller's wallet without any payment (whole rupiah, Rp10,000 to Rp10,000,000, 10 per minute per user). A demo fallback for when Midtrans Sandbox is unavailable; when off, the route does not exist (404). On in `.env.example` and compose for local work |
+| `MIDTRANS_SERVER_KEY` | Midtrans server key (Dashboard → Settings → Access Keys; sandbox keys start with `SB-Mid-`). Secret: used for Snap API Basic Auth and webhook signatures. Optional in development, where empty turns Midtrans top-ups off so the stack runs without a Midtrans account; required when `APP_ENV=production` |
+| `MIDTRANS_ENV` | `sandbox` (default) or `production`. Separate from `APP_ENV`: a deployed PayWaySim still uses the sandbox, so no real money moves. A sandbox key with `production` is rejected at startup |
+| `MIDTRANS_NOTIFICATION_URL` | Optional. Absolute `https://` URL that Midtrans calls after a payment, sent per transaction (`X-Override-Notification`). For local work, use a tunnel such as ngrok. Empty uses the Notification URL in the Midtrans dashboard |
+| `MIDTRANS_FINISH_URL` | Optional. Absolute `http://` or `https://` frontend page the browser returns to after Snap. Empty uses the Finish URL in the Midtrans dashboard |
+| `MIDTRANS_TIMEOUT` | Optional, default `8s`. Time limit for one Midtrans API call, above 0 and at most `15s` |
 
 ## Troubleshooting
 

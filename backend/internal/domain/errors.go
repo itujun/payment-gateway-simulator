@@ -44,6 +44,10 @@ var ErrReferenceReused = errors.New("reference already used")
 // tidak bisa diubah lagi.
 var ErrTopupNotPending = errors.New("top-up not pending")
 
+// ErrPaymentGatewayUnavailable berarti gateway pembayaran (Midtrans) gagal membuat sesi
+// pembayaran: tidak menjawab tepat waktu, menolak permintaan, atau membalas dengan response rusak.
+var ErrPaymentGatewayUnavailable = errors.New("payment gateway unavailable")
+
 // ErrRefreshTokenNotFound berarti refresh token tidak dikenal atau sudah kedaluwarsa.
 var ErrRefreshTokenNotFound = errors.New("refresh token not found")
 
