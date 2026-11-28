@@ -112,8 +112,7 @@ func writeSimulatedTopupError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidMoney):
 		writeError(c, http.StatusBadRequest, codeValidationError, messageInvalidMoney)
 	case errors.Is(err, domain.ErrInvalidTopupAmount):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			"Nominal top-up harus rupiah utuh antara Rp10.000 dan Rp10.000.000")
+		writeError(c, http.StatusBadRequest, codeValidationError, messageInvalidTopupAmount)
 	case errors.Is(err, domain.ErrBalanceLimitExceeded):
 		writeError(c, http.StatusUnprocessableEntity, codeBalanceLimit, "Top-up melebihi batas saldo wallet")
 	case errors.Is(err, domain.ErrReferenceReused):

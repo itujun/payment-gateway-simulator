@@ -75,6 +75,8 @@ var routePolicy = map[string]policy{
 		limits:      limited("topup-simulated-user"),
 		idempotency: "wallet-topup-simulated",
 	},
+	// Tanpa idempotency: top-up Midtrans tidak memindahkan saldo (lihat router.go).
+	"POST /api/v1/wallet/topup": {roles: []domain.Role{domain.RoleUser}, limits: limited("topup-user")},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -285,7 +287,7 @@ func (denyAll) Allow(context.Context, ratelimit.Rule, string) (ratelimit.Result,
 
 // newPolicyRouter merakit router asli dengan fake service: yang diuji hanya penjaga route,
 // rate limit, dan idempotency-nya, jadi hasil handler di belakangnya tidak penting. Semua fitur
-// opsional dinyalakan (EnableAPIDocs, EnableSimulatedTopup), supaya route-nya juga wajib
+// opsional dinyalakan (EnableAPIDocs, EnableSimulatedTopup, Topup), supaya route-nya juga wajib
 // tercatat di routePolicy.
 func newPolicyRouter(t *testing.T, tokens *token.Manager, limiter middleware.Limiter) *gin.Engine {
 	t.Helper()
@@ -303,6 +305,7 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 		Idempotency:          store,
 		EnableAPIDocs:        true,
 		EnableSimulatedTopup: true,
+		Topup:                &fakeTopupService{},
 	})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)

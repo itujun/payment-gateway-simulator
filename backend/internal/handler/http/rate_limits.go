@@ -34,4 +34,7 @@ var (
 	// route wallet (angka sama dengan PaySim). Ini satu-satunya rem penyalahgunaan, karena
 	// saldo hasil top-up simulasi tidak dibatasi.
 	ruleTopupSimulatedUser = ratelimit.Rule{Name: "topup-simulated-user", Limit: 10, Period: time.Minute}
+	// Top-up Midtrans memanggil API pihak ketiga dan membuat baris top-up di setiap request, tanpa
+	// Idempotency-Key. Jatah ketat ini yang membatasi top-up pending yang menumpuk (angka PaySim).
+	ruleTopupUser = ratelimit.Rule{Name: "topup-user", Limit: 5, Period: time.Minute}
 )

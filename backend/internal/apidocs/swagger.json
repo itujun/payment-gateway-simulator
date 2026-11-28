@@ -489,6 +489,99 @@
                 }
             }
         },
+        "/wallet/topup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a pending top-up and a Midtrans Snap payment session for the caller's wallet. The balance does not change yet:\nit is credited only after Midtrans confirms the payment. Open redirect_url to pay; the session expires at expires_at (60 minutes).\nThe amount must be whole rupiah between 10000 and 10000000, e.g. \"50000\" or \"50000.00\".\nNo Idempotency-Key: a retry only creates another pending top-up. The route only exists when Midtrans is configured (otherwise 404 NOT_FOUND).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Create a Midtrans top-up",
+                "parameters": [
+                    {
+                        "description": "Top-up amount",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/TopupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/Topup"
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST or VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "NOT_FOUND (Midtrans is not configured)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "PAYMENT_GATEWAY_ERROR (Midtrans failed; the top-up is marked failed, create a new one)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/wallet/topup/simulated": {
             "post": {
                 "security": [
@@ -1074,6 +1167,79 @@
             }
         },
         "SimulatedTopupRequest": {
+            "type": "object",
+            "required": [
+                "amount"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000"
+                }
+            }
+        },
+        "Topup": {
+            "type": "object",
+            "required": [
+                "amount",
+                "created_at",
+                "currency",
+                "expires_at",
+                "order_id",
+                "redirect_url",
+                "snap_token",
+                "status",
+                "topup_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "expires_at": {
+                    "description": "ExpiresAt adalah batas bayar di halaman Midtrans (60 menit setelah top-up dibuat).",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "order_id": {
+                    "description": "OrderID adalah nomor pesanan di Midtrans (sama dengan topup_id).",
+                    "type": "string",
+                    "example": "0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"
+                },
+                "redirect_url": {
+                    "type": "string",
+                    "example": "https://app.sandbox.midtrans.com/snap/v4/redirection/66e4fa55-fdac-4ef9-91b5-733b97d1b862"
+                },
+                "snap_token": {
+                    "description": "SnapToken dipakai popup snap.js; RedirectURL membuka halaman pembayaran Midtrans.",
+                    "type": "string",
+                    "example": "66e4fa55-fdac-4ef9-91b5-733b97d1b862"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending"
+                    ],
+                    "example": "pending"
+                },
+                "topup_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "TopupRequest": {
             "type": "object",
             "required": [
                 "amount"

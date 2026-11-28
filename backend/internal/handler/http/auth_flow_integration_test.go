@@ -176,6 +176,8 @@ type authFlow struct {
 	t      *testing.T
 	router http.Handler
 	pool   *pgxpool.Pool
+	// gateway menggantikan Midtrans: satu-satunya bagian luar yang tidak dijalankan asli.
+	gateway *flowGateway
 }
 
 func newAuthFlow(t *testing.T) authFlow {
@@ -197,9 +199,12 @@ func newAuthFlow(t *testing.T) authFlow {
 		issuer,
 		tokens,
 	)
+	wallets := postgres.NewWalletRepository(pool)
+	gateway := &flowGateway{}
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:         service,
-		Wallet:       wallet.NewService(postgres.NewWalletRepository(pool)),
+		Wallet:       wallet.NewService(wallets),
+		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},
 		Idempotency:  idempotency.NewStore(testredis.Client(t)),
@@ -209,7 +214,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
-	return authFlow{t: t, router: router, pool: pool}
+	return authFlow{t: t, router: router, pool: pool, gateway: gateway}
 }
 
 // call adalah satu request. Field yang kosong tidak dikirim.

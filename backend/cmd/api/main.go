@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/external/midtrans"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
@@ -25,6 +26,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 )
 
@@ -101,13 +103,16 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		tokens,
 	)
 
+	walletRepo := postgres.NewWalletRepository(pool)
+
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{
 			{Name: "postgres", Ping: pool.Ping},
 			{Name: "redis", Ping: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
 		},
 		Auth:                 authService,
-		Wallet:               wallet.NewService(postgres.NewWalletRepository(pool)),
+		Wallet:               wallet.NewService(walletRepo),
+		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		RateLimiter:          ratelimit.NewLimiter(redisClient),
 		Idempotency:          idempotency.NewStore(redisClient),
@@ -131,6 +136,25 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	}
 
 	return serve(ctx, server, appLogger)
+}
+
+// newTopupService merakit top-up lewat Midtrans, atau mengembalikan nil bila MIDTRANS_SERVER_KEY
+// kosong (hanya boleh di development): router lalu tidak memasang POST /wallet/topup.
+// Return-nya bertipe interface httphandler.TopupService supaya nil di sini benar-benar nil bagi
+// router; *wallet.TopupService nil yang dibungkus interface tidak sama dengan nil.
+func newTopupService(cfg config.Midtrans, wallets *postgres.WalletRepository, pool *pgxpool.Pool, appLogger *zap.Logger) httphandler.TopupService {
+	if !cfg.Enabled() {
+		appLogger.Info("midtrans top-up disabled: MIDTRANS_SERVER_KEY is empty")
+		return nil
+	}
+	gateway := midtrans.New(midtrans.Config{
+		ServerKey:       cfg.ServerKey,
+		Production:      cfg.Production,
+		NotificationURL: cfg.NotificationURL,
+		FinishURL:       cfg.FinishURL,
+		Timeout:         cfg.Timeout,
+	})
+	return wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway)
 }
 
 // serve menjalankan server sampai ctx selesai, lalu memberi request

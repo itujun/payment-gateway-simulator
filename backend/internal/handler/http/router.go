@@ -51,6 +51,9 @@ type Dependencies struct {
 	// EnableSimulatedTopup memasang POST /api/v1/wallet/topup/simulated, jalur cadangan demo
 	// yang menambah saldo tanpa pembayaran. Mati berarti route tidak ada sama sekali (404).
 	EnableSimulatedTopup bool
+	// Topup membuat top-up lewat Midtrans. nil berarti top-up Midtrans mati (MIDTRANS_SERVER_KEY
+	// kosong di development): POST /api/v1/wallet/topup tidak dipasang (404).
+	Topup TopupService
 }
 
 // NewRouter merangkai engine Gin beserta seluruh route API.
@@ -135,6 +138,12 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 			limit(ruleTopupSimulatedUser, middleware.ByUser),
 			middleware.Idempotency(deps.Idempotency, endpointWalletTopupSimulated, middleware.ByUser),
 			walletHandler.topupSimulated)
+	}
+	// Tanpa Idempotency: top-up ini tidak memindahkan saldo, jadi retry paling buruk hanya membuat
+	// top-up pending baru. Rate limit yang menahan penumpukannya.
+	if deps.Topup != nil {
+		topupHandler := &topupHandler{topups: deps.Topup}
+		walletRoutes.POST("/topup", limit(ruleTopupUser, middleware.ByUser), topupHandler.create)
 	}
 
 	return router, nil
