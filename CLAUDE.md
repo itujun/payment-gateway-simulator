@@ -20,6 +20,7 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Urutan Task (Fase 0-4): `@docs/tasks-paywaysim.md`
 - Skema DB, DDL & Locking: `@docs/database-design-paywaysim.md`
 - Arsitektur & Alur Sistem: `@docs/architecture-paywaysim.md`
+- Catatan belajar sqlc (jenis query, `$1` vs `@nama`/`sqlc.arg`/`sqlc.narg`, cast, tipe Go): `@docs/catatan-sqlc.md`
 
 ## Perintah Utama (Commands)
 
