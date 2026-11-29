@@ -24,6 +24,20 @@ type Merchant struct {
 	UpdatedAt              time.Time
 }
 
+type PaymentRequest struct {
+	ID           uuid.UUID
+	MerchantID   uuid.UUID
+	Amount       pgtype.Numeric
+	Description  *string
+	CallbackURL  string
+	Status       string
+	PaidByUserID *uuid.UUID
+	ExpiresAt    time.Time
+	PaidAt       *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type RefreshToken struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -47,14 +61,15 @@ type Topup struct {
 }
 
 type Transaction struct {
-	ID           uuid.UUID
-	WalletID     *uuid.UUID
-	MerchantID   *uuid.UUID
-	Type         string
-	Amount       pgtype.Numeric
-	BalanceAfter pgtype.Numeric
-	ReferenceID  uuid.UUID
-	CreatedAt    time.Time
+	ID               uuid.UUID
+	WalletID         *uuid.UUID
+	MerchantID       *uuid.UUID
+	Type             string
+	Amount           pgtype.Numeric
+	BalanceAfter     pgtype.Numeric
+	ReferenceID      uuid.UUID
+	CreatedAt        time.Time
+	PaymentRequestID *uuid.UUID
 }
 
 type User struct {

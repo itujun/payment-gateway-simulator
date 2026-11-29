@@ -16,17 +16,19 @@ import (
 // Repository ledger belum ada (dibuat bersama transfer di T1.10), jadi aturan tabel transactions
 // diuji lewat SQL langsung. Aturan ini dijaga database, jadi berlaku walaupun kode aplikasi salah.
 
-// entry adalah satu baris transactions; pemilik nil berarti kolomnya NULL.
+// entry adalah satu baris transactions; pointer nil berarti kolomnya NULL.
 type entry struct {
 	walletID, merchantID *uuid.UUID
 	typ                  string
 	amount, balanceAfter string
 	referenceID          uuid.UUID
+	paymentRequestID     *uuid.UUID
 }
 
 func TestTransactions_Constraints(t *testing.T) {
 	pool := testdb.New(t)
 	walletID, merchantID := ledgerOwners(t, pool)
+	invoice := createPaymentRequest(t, pool, merchantID)
 
 	// valid adalah baris sah; tiap kasus mengubah satu hal darinya.
 	valid := func() entry {
@@ -41,7 +43,9 @@ func TestTransactions_Constraints(t *testing.T) {
 		constraint string
 	}{
 		{name: "wallet owner", edit: func(*entry) {}},
-		{name: "merchant owner", edit: func(e *entry) { e.walletID, e.merchantID, e.typ = nil, &merchantID, "payment_in" }},
+		{name: "merchant owner", edit: func(e *entry) {
+			e.walletID, e.merchantID, e.typ, e.paymentRequestID = nil, &merchantID, "payment_in", &invoice
+		}},
 		{name: "no owner", edit: func(e *entry) { e.walletID = nil }, code: "23514", constraint: "chk_exactly_one_owner"},
 		{name: "two owners", edit: func(e *entry) { e.merchantID = &merchantID }, code: "23514", constraint: "chk_exactly_one_owner"},
 		{name: "unknown wallet", edit: func(e *entry) { e.walletID = &missing }, code: "23503", constraint: "transactions_wallet_id_fkey"},
@@ -122,9 +126,9 @@ func ledgerOwners(t *testing.T, pool *pgxpool.Pool) (walletID, merchantID uuid.U
 func insertEntry(t *testing.T, pool *pgxpool.Pool, e entry) error {
 	t.Helper()
 	_, err := pool.Exec(t.Context(), `
-		INSERT INTO transactions (wallet_id, merchant_id, type, amount, balance_after, reference_id)
-		VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6)`,
-		e.walletID, e.merchantID, e.typ, e.amount, e.balanceAfter, e.referenceID)
+		INSERT INTO transactions (wallet_id, merchant_id, type, amount, balance_after, reference_id, payment_request_id)
+		VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6, $7)`,
+		e.walletID, e.merchantID, e.typ, e.amount, e.balanceAfter, e.referenceID, e.paymentRequestID)
 	return err
 }
 

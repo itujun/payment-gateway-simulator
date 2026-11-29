@@ -16,7 +16,7 @@ import (
 const createWalletTransaction = `-- name: CreateWalletTransaction :one
 INSERT INTO transactions (wallet_id, type, amount, balance_after, reference_id)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at
+RETURNING id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
 `
 
 type CreateWalletTransactionParams struct {
@@ -46,12 +46,13 @@ func (q *Queries) CreateWalletTransaction(ctx context.Context, arg CreateWalletT
 		&i.BalanceAfter,
 		&i.ReferenceID,
 		&i.CreatedAt,
+		&i.PaymentRequestID,
 	)
 	return i, err
 }
 
 const listTransactionsByReference = `-- name: ListTransactionsByReference :many
-SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at
+SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
 FROM transactions
 WHERE reference_id = $1
 ORDER BY type
@@ -77,6 +78,7 @@ func (q *Queries) ListTransactionsByReference(ctx context.Context, referenceID u
 			&i.BalanceAfter,
 			&i.ReferenceID,
 			&i.CreatedAt,
+			&i.PaymentRequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -89,7 +91,7 @@ func (q *Queries) ListTransactionsByReference(ctx context.Context, referenceID u
 }
 
 const listWalletTransactions = `-- name: ListWalletTransactions :many
-SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at
+SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
 FROM transactions
 WHERE wallet_id = $1::uuid
   AND ($2::text[] IS NULL OR type = ANY ($2::text[]))
@@ -146,6 +148,7 @@ func (q *Queries) ListWalletTransactions(ctx context.Context, arg ListWalletTran
 			&i.BalanceAfter,
 			&i.ReferenceID,
 			&i.CreatedAt,
+			&i.PaymentRequestID,
 		); err != nil {
 			return nil, err
 		}

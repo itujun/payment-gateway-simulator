@@ -28,8 +28,9 @@ func TestListWalletTransactions(t *testing.T) {
 	newest := insertHistoryRow(t, pool, budiWalletID, "transfer_in", "0.50", "75000.00", historyBase)
 	// Baris milik wallet lain dan merchant tidak boleh ikut, walau waktunya paling baru.
 	insertHistoryRow(t, pool, sari.ID, "transfer_in", "25000.50", "25000.50", historyBase.Add(time.Minute))
-	exec(t, pool, `INSERT INTO transactions (merchant_id, type, amount, balance_after, reference_id, created_at)
-		VALUES ($1, 'payment_in', 10.00, 10.00, $2, $3)`, merchantID, uuid.New(), historyBase.Add(time.Minute))
+	exec(t, pool, `INSERT INTO transactions (merchant_id, type, amount, balance_after, reference_id, payment_request_id, created_at)
+		VALUES ($1, 'payment_in', 10.00, 10.00, $2, $3, $4)`,
+		merchantID, uuid.New(), createPaymentRequest(t, pool, merchantID), historyBase.Add(time.Minute))
 
 	got, err := repo.ListWalletTransactions(t.Context(), budiWalletID, domain.TransactionFilter{Limit: 10})
 	if err != nil {
@@ -58,7 +59,8 @@ func TestListWalletTransactions_Filters(t *testing.T) {
 	topup := insertHistoryRow(t, pool, budi.ID, "topup_simulated", "100.00", "100.00", at(0))
 	out := insertHistoryRow(t, pool, budi.ID, "transfer_out", "30.00", "70.00", at(1))
 	in := insertHistoryRow(t, pool, budi.ID, "transfer_in", "5.00", "75.00", at(2))
-	refund := insertHistoryRow(t, pool, budi.ID, "refund_in", "5.00", "80.00", at(3))
+	// Bukan refund_in: baris payment_* dan refund_* wajib menunjuk invoice (sejak 000009).
+	topupMidtrans := insertHistoryRow(t, pool, budi.ID, "topup", "5.00", "80.00", at(3))
 
 	tm := func(h int) *time.Time { v := at(h); return &v }
 	tests := []struct {
@@ -74,7 +76,7 @@ func TestListWalletTransactions_Filters(t *testing.T) {
 		},
 		{name: "type never in a wallet", filter: domain.TransactionFilter{Types: []domain.TransactionType{domain.TransactionPaymentIn}}, want: nil},
 		// From inklusif: baris tepat di jam from ikut.
-		{name: "from is inclusive", filter: domain.TransactionFilter{From: tm(1)}, want: []uuid.UUID{refund, in, out}},
+		{name: "from is inclusive", filter: domain.TransactionFilter{From: tm(1)}, want: []uuid.UUID{topupMidtrans, in, out}},
 		// To eksklusif: baris tepat di jam to tidak ikut, jadi dua rentang berurutan tidak tumpang tindih.
 		{name: "to is exclusive", filter: domain.TransactionFilter{To: tm(2)}, want: []uuid.UUID{out, topup}},
 		{name: "from and to", filter: domain.TransactionFilter{From: tm(1), To: tm(3)}, want: []uuid.UUID{in, out}},
@@ -83,7 +85,7 @@ func TestListWalletTransactions_Filters(t *testing.T) {
 			filter: domain.TransactionFilter{Types: []domain.TransactionType{domain.TransactionTopupSimulated, domain.TransactionTransferIn}, From: tm(1)},
 			want:   []uuid.UUID{in},
 		},
-		{name: "limit", filter: domain.TransactionFilter{Limit: 2}, want: []uuid.UUID{refund, in}},
+		{name: "limit", filter: domain.TransactionFilter{Limit: 2}, want: []uuid.UUID{topupMidtrans, in}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
