@@ -81,3 +81,56 @@ func (q *Queries) GetMerchantByAPIKeyHash(ctx context.Context, apiKeyHash string
 	)
 	return i, err
 }
+
+const lockMerchantByUserID = `-- name: LockMerchantByUserID :one
+SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.user_id = $1
+FOR NO KEY UPDATE OF m
+`
+
+type LockMerchantByUserIDRow struct {
+	Merchant Merchant
+	IsActive bool
+}
+
+// Mengunci baris merchant sampai transaction selesai, lalu membaca status akun pemiliknya.
+// OF m: yang dikunci hanya baris merchants; baris users cukup dibaca.
+func (q *Queries) LockMerchantByUserID(ctx context.Context, userID uuid.UUID) (LockMerchantByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, lockMerchantByUserID, userID)
+	var i LockMerchantByUserIDRow
+	err := row.Scan(
+		&i.Merchant.ID,
+		&i.Merchant.UserID,
+		&i.Merchant.BusinessName,
+		&i.Merchant.APIKeyHash,
+		&i.Merchant.APIKeyPrefix,
+		&i.Merchant.WebhookSecretEncrypted,
+		&i.Merchant.CallbackURL,
+		&i.Merchant.Balance,
+		&i.Merchant.CreatedAt,
+		&i.Merchant.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
+
+const updateMerchantAPIKey = `-- name: UpdateMerchantAPIKey :exec
+UPDATE merchants
+SET api_key_hash = $2, api_key_prefix = $3, updated_at = now()
+WHERE id = $1
+`
+
+type UpdateMerchantAPIKeyParams struct {
+	ID           uuid.UUID
+	APIKeyHash   string
+	APIKeyPrefix string
+}
+
+// Hanya dipanggil setelah LockMerchantByUserID di transaction yang sama.
+// updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+func (q *Queries) UpdateMerchantAPIKey(ctx context.Context, arg UpdateMerchantAPIKeyParams) error {
+	_, err := q.db.Exec(ctx, updateMerchantAPIKey, arg.ID, arg.APIKeyHash, arg.APIKeyPrefix)
+	return err
+}

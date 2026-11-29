@@ -59,14 +59,25 @@ func NewIssuer(key []byte) (*Issuer, error) {
 	return &Issuer{aead: aead}, nil
 }
 
-// NewMerchantCredentials membuat API key dan webhook secret baru.
+// NewMerchantCredentials membuat API key dan webhook secret baru, untuk merchant yang baru mendaftar.
 func (i *Issuer) NewMerchantCredentials() domain.MerchantCredentials {
-	apiKey := apiKeyPrefix + randomToken()
+	apiKey := i.NewAPIKey()
 	return domain.MerchantCredentials{
-		APIKey:                 apiKey,
-		APIKeyHash:             HashAPIKey(apiKey),
-		APIKeyPrefix:           apiKey[:len(apiKeyPrefix)+displayedRandomChars],
+		APIKey:                 apiKey.Plaintext,
+		APIKeyHash:             apiKey.Hash,
+		APIKeyPrefix:           apiKey.Prefix,
 		WebhookSecretEncrypted: i.encrypt(webhookSecretPrefix + randomToken()),
+	}
+}
+
+// NewAPIKey membuat API key baru saja, untuk rotasi. Method milik Issuer (walau tidak memakai
+// kunci enkripsi) supaya usecase cukup bergantung pada satu pembuat kredensial.
+func (*Issuer) NewAPIKey() domain.APIKey {
+	plaintext := apiKeyPrefix + randomToken()
+	return domain.APIKey{
+		Plaintext: plaintext,
+		Hash:      HashAPIKey(plaintext),
+		Prefix:    plaintext[:len(apiKeyPrefix)+displayedRandomChars],
 	}
 }
 

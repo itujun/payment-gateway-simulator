@@ -10,3 +10,19 @@ SELECT sqlc.embed(m), u.is_active
 FROM merchants AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.api_key_hash = $1;
+
+-- name: LockMerchantByUserID :one
+-- Mengunci baris merchant sampai transaction selesai, lalu membaca status akun pemiliknya.
+-- OF m: yang dikunci hanya baris merchants; baris users cukup dibaca.
+SELECT sqlc.embed(m), u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.user_id = $1
+FOR NO KEY UPDATE OF m;
+
+-- name: UpdateMerchantAPIKey :exec
+-- Hanya dipanggil setelah LockMerchantByUserID di transaction yang sama.
+-- updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+UPDATE merchants
+SET api_key_hash = $2, api_key_prefix = $3, updated_at = now()
+WHERE id = $1;

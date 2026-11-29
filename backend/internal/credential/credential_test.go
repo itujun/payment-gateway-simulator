@@ -70,6 +70,26 @@ func TestNewMerchantCredentialsAreUnique(t *testing.T) {
 	}
 }
 
+// Key hasil rotasi wajib berbentuk sama dengan key saat register, supaya APIKeyAuth menerimanya.
+func TestNewAPIKey(t *testing.T) {
+	issuer := newTestIssuer(t, 1)
+
+	key := issuer.NewAPIKey()
+
+	if !HasAPIKeyPrefix(key.Plaintext) || len(key.Plaintext) != len(apiKeyPrefix)+tokenLength {
+		t.Errorf("Plaintext = %q, want %q + %d characters", key.Plaintext, apiKeyPrefix, tokenLength)
+	}
+	if key.Hash != HashAPIKey(key.Plaintext) {
+		t.Errorf("Hash = %q, want SHA-256 of Plaintext", key.Hash)
+	}
+	if want := key.Plaintext[:len(apiKeyPrefix)+displayedRandomChars]; key.Prefix != want {
+		t.Errorf("Prefix = %q, want %q", key.Prefix, want)
+	}
+	if issuer.NewAPIKey().Plaintext == key.Plaintext {
+		t.Error("two calls returned the same API key")
+	}
+}
+
 func TestEncryptUsesRandomNonce(t *testing.T) {
 	issuer := newTestIssuer(t, 1)
 

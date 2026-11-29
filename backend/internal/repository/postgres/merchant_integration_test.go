@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
@@ -73,6 +74,92 @@ func TestGetMerchantByAPIKeyHash_DatabaseDown(t *testing.T) {
 	pool.Close()
 
 	if _, err := repo.GetMerchantByAPIKeyHash(t.Context(), "api-key-hash-toko"); err == nil || errors.Is(err, domain.ErrMerchantNotFound) {
+		t.Errorf("err = %v, want a database error", err)
+	}
+}
+
+func TestUpdateMerchantAPIKey(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	user, created, err := postgres.NewUserRepository(pool).CreateUserWithMerchant(
+		t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	// Merchant lain memastikan UPDATE hanya mengenai baris milik userID.
+	if _, _, err := postgres.NewUserRepository(pool).CreateUserWithMerchant(
+		t.Context(), "lain@example.com", "hash", newMerchant("lain")); err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+
+	if err := repo.UpdateMerchantAPIKey(t.Context(), user.ID, "api-key-hash-baru", "pws_sk_baru"); err != nil {
+		t.Fatalf("UpdateMerchantAPIKey: %v", err)
+	}
+
+	// Hash lama hilang: key lama langsung ditolak Payment API.
+	if _, err := repo.GetMerchantByAPIKeyHash(t.Context(), "api-key-hash-toko"); !errors.Is(err, domain.ErrMerchantNotFound) {
+		t.Errorf("old hash: err = %v, want ErrMerchantNotFound", err)
+	}
+	rotated, err := repo.GetMerchantByAPIKeyHash(t.Context(), "api-key-hash-baru")
+	if err != nil {
+		t.Fatalf("new hash: %v", err)
+	}
+	if rotated.ID != created.ID || rotated.APIKeyPrefix != "pws_sk_baru" {
+		t.Errorf("merchant = %+v, want merchant %s with prefix pws_sk_baru", rotated, created.ID)
+	}
+	if !rotated.UpdatedAt.After(created.UpdatedAt) {
+		t.Errorf("updated_at = %v, want after %v", rotated.UpdatedAt, created.UpdatedAt)
+	}
+	if _, err := repo.GetMerchantByAPIKeyHash(t.Context(), "api-key-hash-lain"); err != nil {
+		t.Errorf("other merchant: %v, want its key untouched", err)
+	}
+}
+
+func TestUpdateMerchantAPIKey_Rejected(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	users := postgres.NewUserRepository(pool)
+	merchantUser, _, err := users.CreateUserWithMerchant(t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	walletUser, err := users.CreateUserWithWallet(t.Context(), "budi@example.com", "hash")
+	if err != nil {
+		t.Fatalf("CreateUserWithWallet: %v", err)
+	}
+
+	t.Run("user without merchant", func(t *testing.T) {
+		for _, userID := range []uuid.UUID{walletUser.ID, uuid.New()} {
+			if err := repo.UpdateMerchantAPIKey(t.Context(), userID, "api-key-hash-baru", "pws_sk_baru"); !errors.Is(err, domain.ErrMerchantNotFound) {
+				t.Errorf("user %s: err = %v, want ErrMerchantNotFound", userID, err)
+			}
+		}
+	})
+
+	t.Run("inactive owner keeps the old key", func(t *testing.T) {
+		exec(t, pool, "UPDATE users SET is_active = false WHERE id = $1", merchantUser.ID)
+		if err := repo.UpdateMerchantAPIKey(t.Context(), merchantUser.ID, "api-key-hash-baru", "pws_sk_baru"); !errors.Is(err, domain.ErrUserInactive) {
+			t.Errorf("err = %v, want ErrUserInactive", err)
+		}
+		var hash, prefix string
+		err := pool.QueryRow(t.Context(), "SELECT api_key_hash, api_key_prefix FROM merchants WHERE user_id = $1",
+			merchantUser.ID).Scan(&hash, &prefix)
+		if err != nil {
+			t.Fatalf("read merchant: %v", err)
+		}
+		if hash != "api-key-hash-toko" || prefix != "pws_sk_toko" {
+			t.Errorf("hash, prefix = %q, %q, want the old key", hash, prefix)
+		}
+	})
+}
+
+func TestUpdateMerchantAPIKey_DatabaseDown(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	pool.Close()
+
+	err := repo.UpdateMerchantAPIKey(t.Context(), uuid.New(), "api-key-hash-baru", "pws_sk_baru")
+	if err == nil || errors.Is(err, domain.ErrMerchantNotFound) {
 		t.Errorf("err = %v, want a database error", err)
 	}
 }

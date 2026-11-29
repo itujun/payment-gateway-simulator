@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,4 +30,26 @@ type MerchantCredentials struct {
 	APIKeyHash             string
 	APIKeyPrefix           string
 	WebhookSecretEncrypted string
+}
+
+// APIKey adalah API key baru beserta bentuk yang disimpan. Plaintext hanya ditampilkan sekali ke
+// merchant dan tidak pernah disimpan; database hanya menyimpan Hash dan Prefix.
+type APIKey struct {
+	Plaintext string
+	Hash      string
+	Prefix    string
+}
+
+// MerchantRepository membaca dan mengubah profil merchant.
+type MerchantRepository interface {
+	// GetMerchantByAPIKeyHash mencari merchant pemilik API key lewat hash-nya. Error yang mungkin:
+	//   - ErrMerchantNotFound: tidak ada key dengan hash itu (salah, atau sudah dirotasi).
+	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan.
+	GetMerchantByAPIKeyHash(ctx context.Context, hash string) (Merchant, error)
+
+	// UpdateMerchantAPIKey mengganti hash dan prefix API key milik merchant akun userID. Hash lama
+	// langsung hilang, jadi key lama ditolak sejak COMMIT. Error yang mungkin:
+	//   - ErrMerchantNotFound: akun tidak ada, atau bukan role merchant.
+	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan (key tidak diganti).
+	UpdateMerchantAPIKey(ctx context.Context, userID uuid.UUID, hash, prefix string) error
 }
