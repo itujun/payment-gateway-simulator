@@ -88,8 +88,8 @@ func TestKey_ReferenceID(t *testing.T) {
 }
 
 func TestRequestHash(t *testing.T) {
-	const path = "/api/v1/wallet/transfer"
-	base := RequestHash(path, []byte(`{"to":"sari@example.com","amount":"10000.00"}`))
+	params := map[string]string{"id": "0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"}
+	base := RequestHash(params, []byte(`{"to":"sari@example.com","amount":"10000.00"}`))
 
 	if len(base) != 64 {
 		t.Fatalf("len = %d, want 64 hex characters", len(base))
@@ -100,22 +100,25 @@ func TestRequestHash(t *testing.T) {
 		"whitespace": "{\n  \"to\": \"sari@example.com\",\n  \"amount\": \"10000.00\"\n}\n",
 	}
 	for name, body := range same {
-		if got := RequestHash(path, []byte(body)); got != base {
+		if got := RequestHash(params, []byte(body)); got != base {
 			t.Errorf("%s: hash differs from base", name)
 		}
 	}
 
+	body := `{"to":"sari@example.com","amount":"10000.00"}`
 	different := map[string]struct {
-		path string
-		body string
+		params map[string]string
+		body   string
 	}{
-		"other amount":    {path, `{"to":"sari@example.com","amount":"10000.01"}`},
-		"other recipient": {path, `{"to":"budi@example.com","amount":"10000.00"}`},
-		"extra field":     {path, `{"to":"sari@example.com","amount":"10000.00","note":"x"}`},
-		"other path":      {"/api/v1/payments/1/refund", `{"to":"sari@example.com","amount":"10000.00"}`},
+		"other amount":     {params, `{"to":"sari@example.com","amount":"10000.01"}`},
+		"other recipient":  {params, `{"to":"budi@example.com","amount":"10000.00"}`},
+		"extra field":      {params, `{"to":"sari@example.com","amount":"10000.00","note":"x"}`},
+		"other id":         {map[string]string{"id": "0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e90"}, body},
+		"other param name": {map[string]string{"payment_id": params["id"]}, body},
+		"no params":        {nil, body},
 	}
 	for name, tt := range different {
-		if got := RequestHash(tt.path, []byte(tt.body)); got == base {
+		if got := RequestHash(tt.params, []byte(tt.body)); got == base {
 			t.Errorf("%s: hash equals base", name)
 		}
 	}
@@ -144,9 +147,38 @@ func TestCanonicalBody(t *testing.T) {
 	}
 }
 
-func TestRequestHash_SeparatesPathAndBody(t *testing.T) {
-	// Tanpa pemisah, "/a" + "b" dan "/ab" + "" sama-sama menjadi "/ab".
-	if RequestHash("/a", []byte("b")) == RequestHash("/ab", nil) {
-		t.Error("path and body are not separated")
+// Batas antara nama, nilai, dan body tidak bisa digeser untuk membuat sidik jari yang sama.
+func TestRequestHash_Boundaries(t *testing.T) {
+	pairs := map[string][2]string{
+		"name and value": {
+			RequestHash(map[string]string{"a": "bc"}, nil),
+			RequestHash(map[string]string{"ab": "c"}, nil),
+		},
+		"value and body": {
+			RequestHash(map[string]string{"id": "1"}, []byte("2")),
+			RequestHash(map[string]string{"id": "12"}, nil),
+		},
+		"two params and one": {
+			RequestHash(map[string]string{"a": "1", "b": "2"}, nil),
+			RequestHash(map[string]string{"a": "1:1:b:1:2"}, nil),
+		},
+	}
+	for name, hashes := range pairs {
+		if hashes[0] == hashes[1] {
+			t.Errorf("%s: hashes are equal", name)
+		}
+	}
+}
+
+// Urutan parameter tidak berpengaruh, dan map nil sama dengan map kosong (route tanpa parameter).
+func TestRequestHash_ParamOrderAndEmpty(t *testing.T) {
+	ab := RequestHash(map[string]string{"a": "1", "b": "2"}, nil)
+	for i := range 20 { // urutan iterasi map Go acak; diulang supaya urutan lain ikut dicoba
+		if RequestHash(map[string]string{"b": "2", "a": "1"}, nil) != ab {
+			t.Fatalf("run %d: hash depends on parameter order", i)
+		}
+	}
+	if RequestHash(nil, []byte("{}")) != RequestHash(map[string]string{}, []byte("{}")) {
+		t.Error("nil and empty params give different hashes")
 	}
 }

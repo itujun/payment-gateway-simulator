@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -83,12 +85,24 @@ func (k Key) ReferenceID() uuid.UUID {
 	return uuid.NewSHA1(referenceNamespace, []byte(k.String()))
 }
 
-// RequestHash adalah sidik jari request: SHA-256 dari path dan body kanonik. Dipakai untuk
-// mengenali key yang dipakai ulang untuk request lain.
-func RequestHash(path string, body []byte) string {
+// RequestHash adalah sidik jari request: SHA-256 dari parameter route dan body kanonik. Dipakai
+// untuk mengenali key yang dipakai ulang untuk request lain.
+//
+// Path lengkap sengaja tidak ikut: operasinya sudah dibedakan nama endpoint di Key, dan satu
+// endpoint boleh punya beberapa pintu (mis. create payment lewat API key dan dashboard), yang
+// harus saling memutar ulang. Parameter route tetap ikut, supaya key yang sama untuk invoice lain
+// (mis. :id berbeda dengan body kosong) dikenali sebagai request lain, bukan replay.
+func RequestHash(params map[string]string, body []byte) string {
 	h := sha256.New()
-	h.Write([]byte(path))
-	// Byte nol memisahkan path dan body, supaya "/a" + "b" tidak sama dengan "/ab" + "".
+	names := slices.Sorted(maps.Keys(params))
+	// Setiap nama dan nilai ditulis dengan panjangnya lebih dulu, supaya batasnya tidak bisa
+	// digeser: {"a": "bc"} tidak sama dengan {"ab": "c"}.
+	// hash.Hash tidak pernah mengembalikan error dari Write, jadi hasilnya tidak perlu dicek.
+	h.Write(fmt.Appendf(nil, "%d", len(names)))
+	for _, name := range names {
+		h.Write(fmt.Appendf(nil, ":%d:%s:%d:%s", len(name), name, len(params[name]), params[name]))
+	}
+	// Byte nol memisahkan parameter dan body.
 	h.Write([]byte{0})
 	h.Write(canonicalBody(body))
 	return hex.EncodeToString(h.Sum(nil))

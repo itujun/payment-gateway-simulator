@@ -254,7 +254,7 @@ func TestIdempotency_StartedRunsHandlerThenFinishes(t *testing.T) {
 
 			wantKey := idempotency.Key{Subject: "user-1", Endpoint: "wallet-transfer", Value: testKey}
 			if len(store.begins) != 1 || store.begins[0].key != wantKey ||
-				store.begins[0].hash != idempotency.RequestHash(transferPath, []byte(transferBody)) {
+				store.begins[0].hash != idempotency.RequestHash(nil, []byte(transferBody)) {
 				t.Fatalf("Begin calls = %+v, want one with key %+v and the request hash", store.begins, wantKey)
 			}
 			if string(handlerBody) != transferBody {
@@ -352,5 +352,41 @@ func TestReferenceIDFrom_Missing(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	if _, ok := ReferenceIDFrom(c); ok {
 		t.Error("ReferenceIDFrom without Idempotency returned ok")
+	}
+}
+
+// Sidik jari request tidak memakai path lengkap: dua pintu dengan nama endpoint yang sama (mis.
+// create payment lewat API key dan dashboard) harus saling memutar ulang. Parameter route tetap
+// ikut, jadi key yang sama untuk invoice lain dikenali sebagai request lain.
+func TestIdempotency_HashUsesRouteParamsNotPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	core, _ := observer.New(zapcore.DebugLevel)
+	store := &fakeStore{outcome: started}
+	guard := Idempotency(store, "payment-create", fixedSubject("user-1", true))
+	ok := func(c *gin.Context) { c.Status(http.StatusCreated) }
+	router := gin.New()
+	router.POST("/api/v1/payments", withLogger(core), guard, ok)
+	router.POST("/api/v1/merchant/payments", withLogger(core), guard, ok)
+	router.POST("/api/v1/payments/:id/refund", withLogger(core), guard, ok)
+
+	send := func(path, body string) string {
+		t.Helper()
+		store.begins = nil
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		request.Header.Set(IdempotencyHeader, testKey)
+		router.ServeHTTP(httptest.NewRecorder(), request)
+		if len(store.begins) != 1 {
+			t.Fatalf("%s: Begin calls = %d, want 1", path, len(store.begins))
+		}
+		return store.begins[0].hash
+	}
+
+	body := `{"amount":"25000.50"}`
+	if send("/api/v1/payments", body) != send("/api/v1/merchant/payments", body) {
+		t.Error("same key and body through two doors give different hashes; a retry through the other door would get 422")
+	}
+	if send("/api/v1/payments/11111111-1111-7111-8111-111111111111/refund", "") ==
+		send("/api/v1/payments/22222222-2222-7222-8222-222222222222/refund", "") {
+		t.Error("different :id gives the same hash; the second invoice would get the first invoice's response")
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -201,13 +202,18 @@ func newAuthFlow(t *testing.T) authFlow {
 		tokens,
 	)
 	wallets := postgres.NewWalletRepository(pool)
+	merchants := postgres.NewMerchantRepository(pool)
 	gateway := &flowGateway{}
 	router, err := NewRouter(zap.NewNop(), Dependencies{
-		Auth:         service,
-		Wallet:       wallet.NewService(wallets),
-		Merchant:     merchant.NewService(postgres.NewMerchantRepository(pool), issuer),
+		Auth:     service,
+		Wallet:   wallet.NewService(wallets),
+		Merchant: merchant.NewService(merchants, issuer),
+		Payment: payment.NewService(merchants, postgres.NewPaymentRequestRepository(pool),
+			payment.Config{RequireHTTPSCallback: true}),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
+		APIKeys:      merchants,
+		PublicAppURL: flowPublicAppURL,
 		RateLimiter:  allowAll{},
 		Idempotency:  idempotency.NewStore(testredis.Client(t)),
 		// Sama dengan .env.example dan compose dev, supaya alur top-up simulasi bisa diuji.

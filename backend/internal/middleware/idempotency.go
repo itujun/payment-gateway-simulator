@@ -81,7 +81,7 @@ func Idempotency(store IdempotencyStore, endpoint string, subject Subject) gin.H
 			return
 		}
 
-		outcome, err := store.Begin(ctx, key, idempotency.RequestHash(c.Request.URL.Path, body))
+		outcome, err := store.Begin(ctx, key, idempotency.RequestHash(routeParams(c), body))
 		if err != nil {
 			log.Error("idempotency begin failed", zap.String("endpoint", endpoint), zap.Error(err))
 			c.Header("Retry-After", strconv.Itoa(unavailableRetryAfter))
@@ -200,4 +200,14 @@ func (w *recordingWriter) Write(data []byte) (int, error) {
 func (w *recordingWriter) WriteString(s string) (int, error) {
 	w.body.WriteString(s)
 	return w.ResponseWriter.WriteString(s)
+}
+
+// routeParams mengambil parameter route (mis. :id) sebagai map nama → nilai untuk sidik jari
+// request. Route tanpa parameter menghasilkan map kosong.
+func routeParams(c *gin.Context) map[string]string {
+	params := make(map[string]string, len(c.Params))
+	for _, p := range c.Params {
+		params[p.Key] = p.Value
+	}
+	return params
 }

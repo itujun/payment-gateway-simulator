@@ -100,7 +100,8 @@ func TestRotateAPIKeyFlow_Rejected(t *testing.T) {
 }
 
 // paymentAPI adalah route uji di belakang APIKeyAuth dan RequireRole(merchant), dengan repository
-// asli. Menjawab 200 bila key diterima. Route Payment API sungguhan baru ada di T2.2.
+// asli. Menjawab 200 bila key diterima. Dipakai alih-alih POST /api/v1/payments supaya pemeriksaan
+// key tidak butuh body, Idempotency-Key, dan tidak membuat invoice.
 func (f authFlow) paymentAPI() *gin.Engine {
 	router := gin.New()
 	router.GET("/payment-api", middleware.APIKeyAuth(postgres.NewMerchantRepository(f.pool)),
