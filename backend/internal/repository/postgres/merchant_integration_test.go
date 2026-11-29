@@ -78,6 +78,77 @@ func TestGetMerchantByAPIKeyHash_DatabaseDown(t *testing.T) {
 	}
 }
 
+func TestGetMerchantByUserID(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	users := postgres.NewUserRepository(pool)
+	user, created, err := users.CreateUserWithMerchant(t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	// Merchant lain memastikan pencarian memakai user_id, bukan mengambil baris pertama.
+	if _, _, err := users.CreateUserWithMerchant(t.Context(), "lain@example.com", "hash", newMerchant("lain")); err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	exec(t, pool, "UPDATE merchants SET callback_url = 'https://toko.example/webhook' WHERE id = $1", created.ID)
+
+	merchant, err := repo.GetMerchantByUserID(t.Context(), user.ID)
+	if err != nil {
+		t.Fatalf("GetMerchantByUserID: %v", err)
+	}
+	if merchant.ID != created.ID || merchant.UserID != user.ID {
+		t.Errorf("merchant = %+v, want merchant %s of user %s", merchant, created.ID, user.ID)
+	}
+	if merchant.CallbackURL == nil || *merchant.CallbackURL != "https://toko.example/webhook" {
+		t.Errorf("callback url = %v, want https://toko.example/webhook", merchant.CallbackURL)
+	}
+	assertUTC(t, merchant.CreatedAt, merchant.UpdatedAt)
+}
+
+func TestGetMerchantByUserID_Rejected(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	users := postgres.NewUserRepository(pool)
+	merchantUser, _, err := users.CreateUserWithMerchant(t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	walletUser, err := users.CreateUserWithWallet(t.Context(), "budi@example.com", "hash")
+	if err != nil {
+		t.Fatalf("CreateUserWithWallet: %v", err)
+	}
+
+	t.Run("user without merchant", func(t *testing.T) {
+		for _, userID := range []uuid.UUID{walletUser.ID, uuid.New()} {
+			if _, err := repo.GetMerchantByUserID(t.Context(), userID); !errors.Is(err, domain.ErrMerchantNotFound) {
+				t.Errorf("user %s: err = %v, want ErrMerchantNotFound", userID, err)
+			}
+		}
+	})
+
+	t.Run("inactive owner", func(t *testing.T) {
+		exec(t, pool, "UPDATE users SET is_active = false WHERE id = $1", merchantUser.ID)
+		merchant, err := repo.GetMerchantByUserID(t.Context(), merchantUser.ID)
+		if !errors.Is(err, domain.ErrUserInactive) {
+			t.Errorf("err = %v, want ErrUserInactive", err)
+		}
+		if merchant != (domain.Merchant{}) {
+			t.Errorf("merchant = %+v, want zero value: data akun nonaktif tidak boleh ikut keluar", merchant)
+		}
+	})
+}
+
+// Database yang tidak bisa dihubungi tidak boleh menyamar jadi "merchant tidak ada".
+func TestGetMerchantByUserID_DatabaseDown(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	pool.Close()
+
+	if _, err := repo.GetMerchantByUserID(t.Context(), uuid.New()); err == nil || errors.Is(err, domain.ErrMerchantNotFound) {
+		t.Errorf("err = %v, want a database error", err)
+	}
+}
+
 func TestUpdateMerchantAPIKey(t *testing.T) {
 	pool := testdb.New(t)
 	repo := postgres.NewMerchantRepository(pool)

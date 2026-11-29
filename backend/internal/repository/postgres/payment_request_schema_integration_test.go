@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Repository payment request belum ada (dibuat bersama create payment di T2.2), jadi aturan tabel
-// payment_requests diuji lewat SQL langsung, seperti tabel transactions.
+// Aturan tabel payment_requests diuji lewat SQL langsung, seperti tabel transactions, supaya setiap
+// constraint bisa dicoba dengan nilai yang tidak pernah dikirim repository (mis. status paid).
 
 func TestPaymentRequests_Constraints(t *testing.T) {
 	pool := testdb.New(t)

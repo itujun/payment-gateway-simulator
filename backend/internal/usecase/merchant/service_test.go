@@ -24,6 +24,10 @@ func (f *fakeMerchants) GetMerchantByAPIKeyHash(context.Context, string) (domain
 	return domain.Merchant{}, errors.New("not used by the merchant usecase")
 }
 
+func (f *fakeMerchants) GetMerchantByUserID(context.Context, uuid.UUID) (domain.Merchant, error) {
+	return domain.Merchant{}, errors.New("not used by the merchant usecase")
+}
+
 func (f *fakeMerchants) UpdateMerchantAPIKey(_ context.Context, userID uuid.UUID, hash, prefix string) error {
 	f.updated, f.userID, f.hash, f.prefix = true, userID, hash, prefix
 	return f.err

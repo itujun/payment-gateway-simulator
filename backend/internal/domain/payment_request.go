@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,4 +49,23 @@ type PaymentRequest struct {
 func (p PaymentRequest) IsExpired(now time.Time) bool {
 	return p.Status == PaymentRequestExpired ||
 		(p.Status == PaymentRequestPending && !now.Before(p.ExpiresAt))
+}
+
+// PaymentRequestDraft adalah isi invoice baru yang sudah divalidasi usecase. ID, status pending,
+// dan waktu dibuat diisi database.
+type PaymentRequestDraft struct {
+	MerchantID uuid.UUID
+	Amount     Money
+	// Description nil bila merchant tidak mengisinya.
+	Description *string
+	// CallbackURL sudah diputuskan usecase: dari request, atau default merchant.
+	CallbackURL string
+	// TTL adalah masa berlaku invoice dalam detik penuh, dihitung dari waktu invoice dibuat.
+	TTL time.Duration
+}
+
+// PaymentRequestRepository menyimpan payment request (invoice).
+type PaymentRequestRepository interface {
+	// CreatePaymentRequest mencatat invoice pending baru dari draft. Saldo siapa pun tidak berubah.
+	CreatePaymentRequest(ctx context.Context, draft PaymentRequestDraft) (PaymentRequest, error)
 }

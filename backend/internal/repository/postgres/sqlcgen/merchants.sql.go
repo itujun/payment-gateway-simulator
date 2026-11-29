@@ -82,6 +82,40 @@ func (q *Queries) GetMerchantByAPIKeyHash(ctx context.Context, apiKeyHash string
 	return i, err
 }
 
+const getMerchantByUserID = `-- name: GetMerchantByUserID :one
+SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.user_id = $1
+`
+
+type GetMerchantByUserIDRow struct {
+	Merchant Merchant
+	IsActive bool
+}
+
+// Profil merchant milik akun userID (dari token login atau API key), beserta status akun
+// pemiliknya dalam satu query. Tanpa lock: dipakai untuk membaca, mis. callback default saat
+// membuat payment request.
+func (q *Queries) GetMerchantByUserID(ctx context.Context, userID uuid.UUID) (GetMerchantByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, getMerchantByUserID, userID)
+	var i GetMerchantByUserIDRow
+	err := row.Scan(
+		&i.Merchant.ID,
+		&i.Merchant.UserID,
+		&i.Merchant.BusinessName,
+		&i.Merchant.APIKeyHash,
+		&i.Merchant.APIKeyPrefix,
+		&i.Merchant.WebhookSecretEncrypted,
+		&i.Merchant.CallbackURL,
+		&i.Merchant.Balance,
+		&i.Merchant.CreatedAt,
+		&i.Merchant.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
+
 const lockMerchantByUserID = `-- name: LockMerchantByUserID :one
 SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
 FROM merchants AS m

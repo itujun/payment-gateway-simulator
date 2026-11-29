@@ -47,6 +47,11 @@ type MerchantRepository interface {
 	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan.
 	GetMerchantByAPIKeyHash(ctx context.Context, hash string) (Merchant, error)
 
+	// GetMerchantByUserID mencari merchant milik akun userID. Error yang mungkin:
+	//   - ErrMerchantNotFound: akun tidak ada, atau bukan role merchant.
+	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan.
+	GetMerchantByUserID(ctx context.Context, userID uuid.UUID) (Merchant, error)
+
 	// UpdateMerchantAPIKey mengganti hash dan prefix API key milik merchant akun userID. Hash lama
 	// langsung hilang, jadi key lama ditolak sejak COMMIT. Error yang mungkin:
 	//   - ErrMerchantNotFound: akun tidak ada, atau bukan role merchant.
