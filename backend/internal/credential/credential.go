@@ -77,6 +77,12 @@ func HashAPIKey(apiKey string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// HasAPIKeyPrefix melaporkan apakah raw berawalan seperti API key PayWaySim. Token lain, mis.
+// access token JWT yang salah alamat, bisa ditolak tanpa bertanya ke database.
+func HasAPIKeyPrefix(raw string) bool {
+	return strings.HasPrefix(raw, apiKeyPrefix)
+}
+
 // DecryptWebhookSecret membuka webhook secret tersimpan, untuk menandatangani webhook ke merchant.
 func (i *Issuer) DecryptWebhookSecret(encrypted string) (string, error) {
 	encoded, ok := strings.CutPrefix(encrypted, encryptedVersion)

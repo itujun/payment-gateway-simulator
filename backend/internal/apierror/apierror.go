@@ -10,6 +10,7 @@ const (
 	CodeInvalidRequest     = "INVALID_REQUEST"
 	CodeUnauthorized       = "UNAUTHORIZED"
 	CodeForbidden          = "FORBIDDEN"
+	CodeAccountDisabled    = "ACCOUNT_DISABLED"
 	CodePayloadTooLarge    = "PAYLOAD_TOO_LARGE"
 	CodeRateLimited        = "RATE_LIMITED"
 	CodeInternalError      = "INTERNAL_ERROR"

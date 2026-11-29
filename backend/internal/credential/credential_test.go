@@ -89,6 +89,29 @@ func TestHashAPIKey(t *testing.T) {
 	}
 }
 
+func TestHasAPIKeyPrefix(t *testing.T) {
+	issuer, err := NewIssuer(make([]byte, KeySize))
+	if err != nil {
+		t.Fatalf("NewIssuer: %v", err)
+	}
+	tests := []struct {
+		raw  string
+		want bool
+	}{
+		{issuer.NewMerchantCredentials().APIKey, true},
+		{"pws_sk_", true},
+		{"PWS_SK_abc", false},
+		{"pws_rt_abc", false}, // refresh token
+		{"eyJhbGciOiJIUzI1NiJ9.e30.sig", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := HasAPIKeyPrefix(tt.raw); got != tt.want {
+			t.Errorf("HasAPIKeyPrefix(%q) = %v, want %v", tt.raw, got, tt.want)
+		}
+	}
+}
+
 func TestDecryptWebhookSecretRejectsInvalidInput(t *testing.T) {
 	issuer := newTestIssuer(t, 1)
 	valid := issuer.encrypt("whsec_test")

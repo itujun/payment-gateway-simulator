@@ -48,3 +48,36 @@ func (q *Queries) CreateMerchant(ctx context.Context, arg CreateMerchantParams) 
 	)
 	return i, err
 }
+
+const getMerchantByAPIKeyHash = `-- name: GetMerchantByAPIKeyHash :one
+SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.api_key_hash = $1
+`
+
+type GetMerchantByAPIKeyHashRow struct {
+	Merchant Merchant
+	IsActive bool
+}
+
+// Payment API mencari merchant lewat hash API key (index UNIQUE api_key_hash). Status akun
+// ikut dibaca dalam query yang sama, supaya akun nonaktif bisa ditolak tanpa query kedua.
+func (q *Queries) GetMerchantByAPIKeyHash(ctx context.Context, apiKeyHash string) (GetMerchantByAPIKeyHashRow, error) {
+	row := q.db.QueryRow(ctx, getMerchantByAPIKeyHash, apiKeyHash)
+	var i GetMerchantByAPIKeyHashRow
+	err := row.Scan(
+		&i.Merchant.ID,
+		&i.Merchant.UserID,
+		&i.Merchant.BusinessName,
+		&i.Merchant.APIKeyHash,
+		&i.Merchant.APIKeyPrefix,
+		&i.Merchant.WebhookSecretEncrypted,
+		&i.Merchant.CallbackURL,
+		&i.Merchant.Balance,
+		&i.Merchant.CreatedAt,
+		&i.Merchant.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}

@@ -1,0 +1,38 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// MerchantRepository membaca dan mengubah profil merchant dengan query hasil sqlc.
+type MerchantRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewMerchantRepository membuat MerchantRepository di atas pool yang sudah terhubung.
+func NewMerchantRepository(pool *pgxpool.Pool) *MerchantRepository {
+	return &MerchantRepository{pool: pool}
+}
+
+// GetMerchantByAPIKeyHash mencari merchant pemilik API key lewat hash-nya, beserta status akun
+// pemiliknya dalam satu query. Hash tidak dikenal berarti API key salah atau sudah dirotasi.
+func (r *MerchantRepository) GetMerchantByAPIKeyHash(ctx context.Context, hash string) (domain.Merchant, error) {
+	row, err := sqlcgen.New(r.pool).GetMerchantByAPIKeyHash(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Merchant{}, domain.ErrMerchantNotFound
+	}
+	if err != nil {
+		return domain.Merchant{}, fmt.Errorf("get merchant by api key hash: %w", err)
+	}
+	if !row.IsActive {
+		return domain.Merchant{}, domain.ErrUserInactive
+	}
+	return toDomainMerchant(row.Merchant)
+}

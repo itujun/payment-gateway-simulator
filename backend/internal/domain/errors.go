@@ -14,6 +14,9 @@ var ErrUserInactive = errors.New("user inactive")
 // ErrWalletNotFound berarti tidak ada wallet milik akun tersebut.
 var ErrWalletNotFound = errors.New("wallet not found")
 
+// ErrMerchantNotFound berarti tidak ada merchant dengan kunci pencarian tersebut.
+var ErrMerchantNotFound = errors.New("merchant not found")
+
 // ErrInvalidMoney berarti teks bukan nominal rupiah yang sah (lihat ParseMoney).
 var ErrInvalidMoney = errors.New("invalid money format")
 
