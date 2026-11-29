@@ -162,12 +162,14 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 | id | UUID PK | |
 | merchant_id | UUID NOT NULL FK → merchants | |
 | amount | NUMERIC(19,2) NOT NULL | CHECK (amount > 0) |
-| description | TEXT | |
-| callback_url | TEXT NOT NULL | Bisa override default merchant per-invoice |
+| description | TEXT | NULL = tanpa deskripsi; CHECK 1–255 karakter |
+| callback_url | TEXT NOT NULL | Dari request create atau default merchant, disalin saat create; CHECK tidak kosong |
 | status | TEXT NOT NULL DEFAULT 'pending' | pending / paid / expired / refunded |
 | paid_by_user_id | UUID FK → users | NULL sampai dibayar |
 | expires_at | TIMESTAMPTZ NOT NULL | dari TTL configurable (PRD Bagian 9.3) |
 | paid_at | TIMESTAMPTZ | |
+
+*Constraint:* `chk_payment_requests_expiry` (`expires_at > created_at`; batas TTL 5 menit–7 hari tidak di-CHECK karena kebijakan, dicek usecase), `chk_payment_requests_paid` (`paid_by_user_id` dan `paid_at` terisi bersamaan, tepat untuk status `paid`/`refunded`). Invoice yang masih `pending` setelah `expires_at` sudah tidak bisa dibayar (`PaymentRequest.IsExpired`), walau scanner auto-expire belum mengubah statusnya.
 
 **`transactions`** (ledger utama — audit trail semua pergerakan saldo)
 
@@ -176,13 +178,15 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 | id | UUID PK | |
 | wallet_id | UUID FK → wallets, nullable | |
 | merchant_id | UUID FK → merchants, nullable | |
-| payment_request_id | UUID FK → payment_requests, nullable | terisi untuk payment/refund; ditambah lewat `ALTER TABLE` di migration Fase 2 bersama `payment_requests` (000007 dibuat tanpa kolom ini) |
+| payment_request_id | UUID FK → payment_requests, nullable | wajib terisi untuk payment/refund dan NULL untuk jenis lain (`chk_transactions_payment_request`); ditambah lewat `ALTER TABLE` di 000009 bersama `payment_requests` (000007 dibuat tanpa kolom ini) |
 | type | TEXT NOT NULL | topup / topup_simulated / transfer_in / transfer_out / payment_in / payment_out / refund_in / refund_out |
 | amount | NUMERIC(19,2) NOT NULL | selalu positif — arah ditentukan `type` |
 | balance_after | NUMERIC(19,2) NOT NULL | snapshot saldo setelah entry ini, memudahkan audit tanpa replay penuh; CHECK (balance_after >= 0) |
 | reference_id | UUID NOT NULL | mengaitkan baris-baris dari satu event yang sama (mis. dua sisi transfer); `UNIQUE (reference_id, type)` menjadi backstop idempotency |
 
 *Constraint penting:* `CHECK ((wallet_id IS NOT NULL AND merchant_id IS NULL) OR (wallet_id IS NULL AND merchant_id IS NOT NULL))` — tepat satu pemilik per baris ("exclusive arc"), supaya satu tabel ini bisa jadi sumber tunggal untuk "semua transaksi" di admin panel (US5.1) tanpa perlu UNION dua tabel berbeda.
+
+*Satu baris per jenis per invoice:* UNIQUE parsial `uq_transactions_payment_request_type` `(payment_request_id, type) WHERE payment_request_id IS NOT NULL`, jadi invoice tidak bisa dibayar atau di-refund dua kali walau `reference_id` berbeda; sekaligus index pencarian ledger per invoice.
 
 *Append-only:* trigger `trg_transactions_append_only` (level statement) menolak setiap `UPDATE`, `DELETE`, dan `TRUNCATE`, termasuk dari pemilik tabel. Koreksi dicatat sebagai baris baru. Aplikasi Go membaca `NUMERIC(19,2)` lewat `moneyFromNumeric` di repository: nilai yang tidak muat di `int64` sen (NUMERIC(19,2) menampung sampai ±10^19 sen) dikembalikan sebagai error, bukan dipotong.
 
@@ -288,17 +292,21 @@ CREATE TABLE payment_requests (
     merchant_id UUID NOT NULL REFERENCES merchants(id),
     amount NUMERIC(19,2) NOT NULL CHECK (amount > 0),
     description TEXT,
-    callback_url TEXT NOT NULL,
+    callback_url TEXT NOT NULL CHECK (callback_url <> ''),
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'paid', 'expired', 'refunded')),
     paid_by_user_id UUID REFERENCES users(id),
     expires_at TIMESTAMPTZ NOT NULL,
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_payment_requests_expiry CHECK (expires_at > created_at),
+    CONSTRAINT chk_payment_requests_paid CHECK (
+        (paid_at IS NULL) = (paid_by_user_id IS NULL) AND
+        (status IN ('paid', 'refunded')) = (paid_at IS NOT NULL)
+    )
 );
-CREATE INDEX idx_payment_requests_merchant_id ON payment_requests(merchant_id);
-CREATE INDEX idx_payment_requests_status ON payment_requests(status);
+CREATE INDEX idx_payment_requests_merchant_id ON payment_requests(merchant_id, created_at DESC);
 CREATE INDEX idx_payment_requests_expires_at
     ON payment_requests(expires_at) WHERE status = 'pending';
 
@@ -306,7 +314,7 @@ CREATE TABLE transactions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     wallet_id UUID REFERENCES wallets(id),
     merchant_id UUID REFERENCES merchants(id),
-    -- Ditambah lewat ALTER TABLE di migration Fase 2, setelah payment_requests ada.
+    -- Ditambah lewat ALTER TABLE di 000009, setelah payment_requests ada.
     payment_request_id UUID REFERENCES payment_requests(id),
     type TEXT NOT NULL CHECK (type IN (
         'topup', 'topup_simulated', 'transfer_in', 'transfer_out',
@@ -320,10 +328,16 @@ CREATE TABLE transactions (
         (wallet_id IS NOT NULL AND merchant_id IS NULL) OR
         (wallet_id IS NULL AND merchant_id IS NOT NULL)
     ),
-    CONSTRAINT uq_transactions_reference_type UNIQUE (reference_id, type)
+    CONSTRAINT uq_transactions_reference_type UNIQUE (reference_id, type),
+    -- Ditambah lewat ALTER TABLE di 000009.
+    CONSTRAINT chk_transactions_payment_request CHECK (
+        (type IN ('payment_in', 'payment_out', 'refund_in', 'refund_out')) = (payment_request_id IS NOT NULL)
+    )
 );
 CREATE INDEX idx_transactions_wallet_id ON transactions(wallet_id, created_at DESC);
 CREATE INDEX idx_transactions_merchant_id ON transactions(merchant_id, created_at DESC);
+CREATE UNIQUE INDEX uq_transactions_payment_request_type
+    ON transactions(payment_request_id, type) WHERE payment_request_id IS NOT NULL;
 
 CREATE FUNCTION reject_transactions_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -426,7 +440,7 @@ Alur:
 
 ## 7. Urutan Migrasi
 
-Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-8 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
+Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-9 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
 
 1. `000001_create_users`
 2. `000002_create_wallets`
@@ -436,7 +450,7 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-8 su
 6. `000006_create_refresh_tokens` (T1.3a)
 7. `000007_create_transactions` (T1.8, tanpa `payment_request_id`)
 8. `000008_create_topups` (T1.13a)
-9. `create_payment_requests` (sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id`)
+9. `000009_create_payment_requests` (T2.1, sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id` + CHECK + UNIQUE parsial)
 10. `create_refunds`
 11. `create_webhook_logs`
 
