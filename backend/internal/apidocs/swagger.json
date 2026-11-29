@@ -402,6 +402,61 @@
                 }
             }
         },
+        "/merchant/api-key/rotate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issues a new API key for the merchant who owns the access token. The new key is shown only in this response;\nthe old key is rejected by the Payment API immediately. Available only from the dashboard (JWT), not with an API key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Rotate API key",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RotatedAPIKey"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ready": {
             "get": {
                 "description": "Reports whether PostgreSQL and Redis are reachable. Which dependency failed is only logged.",
@@ -1186,6 +1241,23 @@
                 "password": {
                     "type": "string",
                     "example": "rahasia123"
+                }
+            }
+        },
+        "RotatedAPIKey": {
+            "type": "object",
+            "required": [
+                "api_key",
+                "api_key_prefix"
+            ],
+            "properties": {
+                "api_key": {
+                    "type": "string",
+                    "example": "pws_sk_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG"
+                },
+                "api_key_prefix": {
+                    "type": "string",
+                    "example": "pws_sk_AbCdEfGh"
                 }
             }
         },

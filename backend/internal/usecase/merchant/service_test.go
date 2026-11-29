@@ -3,6 +3,7 @@ package merchant
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/google/uuid"
@@ -28,34 +29,43 @@ func (f *fakeMerchants) UpdateMerchantAPIKey(_ context.Context, userID uuid.UUID
 	return f.err
 }
 
-// fakeKeys mengembalikan key tetap supaya test bisa membandingkan apa yang disimpan.
-type fakeKeys struct{}
+// fakeKeys membuat key berbeda di setiap panggilan, seperti mesin aslinya. Key yang sama terus
+// akan meloloskan bug "yang disimpan bukan key yang dikembalikan".
+type fakeKeys struct {
+	issued int
+}
 
-var testKey = domain.APIKey{Plaintext: "pws_sk_new-key", Hash: "hash-of-new-key", Prefix: "pws_sk_new"}
-
-func (fakeKeys) NewAPIKey() domain.APIKey { return testKey }
+func (f *fakeKeys) NewAPIKey() domain.APIKey {
+	f.issued++
+	n := strconv.Itoa(f.issued)
+	return domain.APIKey{Plaintext: "pws_sk_key-" + n, Hash: "hash-of-key-" + n, Prefix: "pws_sk_key-" + n}
+}
 
 func TestRotateAPIKey(t *testing.T) {
 	merchants := &fakeMerchants{}
+	keys := &fakeKeys{}
 	userID := uuid.New()
 
-	got, err := NewService(merchants, fakeKeys{}).RotateAPIKey(t.Context(), userID)
+	got, err := NewService(merchants, keys).RotateAPIKey(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
 	}
-	if got != testKey {
-		t.Errorf("key = %+v, want %+v", got, testKey)
+	if keys.issued != 1 {
+		t.Errorf("NewAPIKey called %d times, want 1", keys.issued)
 	}
 	// Database hanya menerima hash dan prefix milik key yang dikembalikan, tidak pernah plaintext-nya.
-	if !merchants.updated || merchants.userID != userID || merchants.hash != testKey.Hash || merchants.prefix != testKey.Prefix {
-		t.Errorf("update = %+v, want user %s with hash %q and prefix %q", merchants, userID, testKey.Hash, testKey.Prefix)
+	if !merchants.updated || merchants.userID != userID || merchants.hash != got.Hash || merchants.prefix != got.Prefix {
+		t.Errorf("update = %+v, want user %s with hash %q and prefix %q of the returned key", merchants, userID, got.Hash, got.Prefix)
+	}
+	if got.Plaintext == "" || merchants.hash == got.Plaintext {
+		t.Errorf("key = %+v, stored hash %q: want a plaintext key that is not stored", got, merchants.hash)
 	}
 }
 
 func TestRotateAPIKey_RepositoryErrors(t *testing.T) {
 	for _, repoErr := range []error{domain.ErrMerchantNotFound, domain.ErrUserInactive, errors.New("connection refused")} {
 		t.Run(repoErr.Error(), func(t *testing.T) {
-			got, err := NewService(&fakeMerchants{err: repoErr}, fakeKeys{}).RotateAPIKey(t.Context(), uuid.New())
+			got, err := NewService(&fakeMerchants{err: repoErr}, &fakeKeys{}).RotateAPIKey(t.Context(), uuid.New())
 			if !errors.Is(err, repoErr) {
 				t.Errorf("err = %v, want %v", err, repoErr)
 			}

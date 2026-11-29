@@ -37,4 +37,7 @@ var (
 	// Top-up Midtrans memanggil API pihak ketiga dan membuat baris top-up di setiap request, tanpa
 	// Idempotency-Key. Jatah ketat ini yang membatasi top-up pending yang menumpuk (angka PaySim).
 	ruleTopupUser = ratelimit.Rule{Name: "topup-user", Limit: 5, Period: time.Minute}
+	// Rotasi API key jarang dibutuhkan (key hilang atau bocor), dan setiap rotasi mematikan key yang
+	// sedang dipakai server merchant. Jatah ketat per user ini angka PaySim.
+	ruleAPIKeyRotateUser = ratelimit.Rule{Name: "api-key-rotate-user", Limit: 5, Period: time.Hour}
 )

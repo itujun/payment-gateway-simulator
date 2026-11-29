@@ -25,6 +25,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -112,6 +113,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		},
 		Auth:                 authService,
 		Wallet:               wallet.NewService(walletRepo),
+		Merchant:             merchant.NewService(postgres.NewMerchantRepository(pool), issuer),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		RateLimiter:          ratelimit.NewLimiter(redisClient),

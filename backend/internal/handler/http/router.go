@@ -32,6 +32,7 @@ type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
 	Wallet          WalletService
+	Merchant        MerchantService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
 	// RateLimiter menghitung jatah request setiap route. Wajib diisi; di production *ratelimit.Limiter.
@@ -149,6 +150,13 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		// (IP Midtrans berganti-ganti, dan retry-nya tidak boleh ditolak 429).
 		api.POST("/webhooks/midtrans", topupHandler.notification)
 	}
+
+	// Hanya role merchant yang punya profil merchant. Rotasi lewat JWT dashboard, bukan API key:
+	// key yang hilang atau bocor tetap bisa diganti. Tanpa Idempotency: rotasi tidak memindahkan
+	// uang, dan retry paling buruk membuat key lain (key terakhir yang berlaku).
+	merchantHandler := &merchantHandler{merchants: deps.Merchant}
+	merchantRoutes := protected.Group("/merchant", middleware.RequireRole(domain.RoleMerchant))
+	merchantRoutes.POST("/api-key/rotate", limit(ruleAPIKeyRotateUser, middleware.ByUser), merchantHandler.rotateAPIKey)
 
 	return router, nil
 }

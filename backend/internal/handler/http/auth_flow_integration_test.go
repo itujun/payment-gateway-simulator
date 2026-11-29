@@ -19,6 +19,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testredis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -204,6 +205,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:         service,
 		Wallet:       wallet.NewService(wallets),
+		Merchant:     merchant.NewService(postgres.NewMerchantRepository(pool), issuer),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		RateLimiter:  allowAll{},

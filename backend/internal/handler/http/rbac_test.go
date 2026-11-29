@@ -78,7 +78,9 @@ var routePolicy = map[string]policy{
 	// Tanpa idempotency: top-up Midtrans tidak memindahkan saldo (lihat router.go).
 	"POST /api/v1/wallet/topup": {roles: []domain.Role{domain.RoleUser}, limits: limited("topup-user")},
 	// Publik: dipanggil server Midtrans, keasliannya dijaga signature.
-	"POST /api/v1/webhooks/midtrans": {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
+	// Tanpa idempotency: rotasi tidak memindahkan uang (lihat router.go).
+	"POST /api/v1/merchant/api-key/rotate": {roles: []domain.Role{domain.RoleMerchant}, limits: limited("api-key-rotate-user")},
+	"POST /api/v1/webhooks/midtrans":       {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -302,6 +304,7 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:                 &fakeAuthService{},
 		Wallet:               &fakeWalletService{},
+		Merchant:             &fakeMerchantService{},
 		AccessTokens:         tokens,
 		RateLimiter:          limiter,
 		Idempotency:          store,
