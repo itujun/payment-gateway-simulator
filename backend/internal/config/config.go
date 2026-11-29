@@ -59,6 +59,10 @@ type Config struct {
 	// EnableSimulatedTopup memasang endpoint top-up simulasi: saldo bertambah tanpa pembayaran,
 	// jalur cadangan demo bila Midtrans Sandbox bermasalah. Mati bila tidak diisi.
 	EnableSimulatedTopup bool
+	// PublicAppURL adalah alamat frontend (tanpa garis miring di akhir), mis.
+	// https://paywaysim.example. Dipakai menyusun checkout_url invoice: PublicAppURL + "/pay/{id}".
+	// Kosong berarti checkout_url bernilai null.
+	PublicAppURL string
 	// Midtrans adalah koneksi ke Midtrans Snap API untuk top-up.
 	Midtrans Midtrans
 }
@@ -99,9 +103,10 @@ func Load() (*Config, error) {
 	trustedProxies, trustedProxiesErr := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	enableAPIDocs, enableAPIDocsErr := parseFlag("ENABLE_API_DOCS")
 	enableSimulatedTopup, enableSimulatedTopupErr := parseFlag("ENABLE_SIMULATED_TOPUP")
+	publicAppURL, publicAppURLErr := parsePublicAppURL(os.Getenv("PUBLIC_APP_URL"))
 	midtrans, midtransErr := parseMidtrans(env)
 	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
-		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, midtransErr); err != nil {
+		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, publicAppURLErr, midtransErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -114,6 +119,7 @@ func Load() (*Config, error) {
 		TrustedProxies:       trustedProxies,
 		EnableAPIDocs:        enableAPIDocs,
 		EnableSimulatedTopup: enableSimulatedTopup,
+		PublicAppURL:         publicAppURL,
 		Midtrans:             midtrans,
 	}, nil
 }
@@ -222,6 +228,21 @@ func parseAddrOrPrefix(entry string) (netip.Prefix, error) {
 }
 
 // parseMidtrans membaca semua env MIDTRANS_* dan mengembalikan semua pelanggarannya sekaligus.
+// parsePublicAppURL membaca alamat frontend. Yang membuka checkout_url adalah browser pelanggan,
+// jadi http (localhost) boleh. Hanya origin (skema + host + port) yang diterima: path, query, atau
+// fragment akan merusak checkout_url yang disusun dengan menambah "/pay/{id}".
+func parsePublicAppURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	trimmed := strings.TrimSuffix(raw, "/")
+	u, err := url.Parse(trimmed)
+	if err != nil || !isAbsoluteURL(trimmed, "http", "https") || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("PUBLIC_APP_URL must be an http:// or https:// origin without a path, e.g. https://paywaysim.example, got %q", raw)
+	}
+	return trimmed, nil
+}
+
 // appEnv adalah hasil parseEnv: di production server key wajib, karena top-up adalah fitur utama.
 // Nilai server key tidak pernah ikut pesan error.
 func parseMidtrans(appEnv string) (Midtrans, error) {

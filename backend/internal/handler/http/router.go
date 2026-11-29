@@ -27,14 +27,22 @@ const (
 	endpointWalletTopupSimulated = "wallet-topup-simulated"
 )
 
+// endpointPaymentCreate dipakai kedua pintu create payment request (API key dan dashboard), supaya
+// retry lewat pintu mana pun dengan key yang sama memutar ulang response yang sama.
+const endpointPaymentCreate = "payment-create"
+
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
 	Auth            AuthService
 	Wallet          WalletService
 	Merchant        MerchantService
+	Payment         PaymentService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
+	// APIKeys mencari merchant pemilik API key di route Payment API. Di production diisi
+	// *postgres.MerchantRepository.
+	APIKeys middleware.MerchantByAPIKey
 	// RateLimiter menghitung jatah request setiap route. Wajib diisi; di production *ratelimit.Limiter.
 	RateLimiter middleware.Limiter
 	// Idempotency mencatat hasil route yang memindahkan uang. Wajib diisi; di production
@@ -46,6 +54,8 @@ type Dependencies struct {
 	// SecureCookies menambah atribut Secure pada cookie, supaya hanya dikirim lewat HTTPS.
 	// Dimatikan di development karena server lokal memakai HTTP biasa.
 	SecureCookies bool
+	// PublicAppURL adalah origin frontend untuk checkout_url invoice; kosong berarti checkout_url null.
+	PublicAppURL string
 	// EnableAPIDocs memasang Swagger UI di /api/docs/. Mati secara default, supaya peta seluruh
 	// API tidak terbuka di production kecuali memang dipilih.
 	EnableAPIDocs bool
@@ -157,6 +167,19 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	merchantHandler := &merchantHandler{merchants: deps.Merchant}
 	merchantRoutes := protected.Group("/merchant", middleware.RequireRole(domain.RoleMerchant))
 	merchantRoutes.POST("/api-key/rotate", limit(ruleAPIKeyRotateUser, middleware.ByUser), merchantHandler.rotateAPIKey)
+
+	// Create payment request punya dua pintu ke satu handler: Payment API untuk server merchant
+	// (API key) dan dashboard (JWT, karena API key tidak boleh ada di browser). APIKeyAuth memasang
+	// identitas dengan bentuk yang sama dengan Auth, jadi rule rate limit dan endpoint Idempotency
+	// yang sama membuat kedua pintu berbagi jatah dan catatan.
+	paymentHandler := &paymentHandler{payments: deps.Payment, publicAppURL: deps.PublicAppURL}
+	paymentCreateLimit := limit(rulePaymentCreateUser, middleware.ByUser)
+	paymentCreateIdempotency := middleware.Idempotency(deps.Idempotency, endpointPaymentCreate, middleware.ByUser)
+	merchantRoutes.POST("/payments", paymentCreateLimit, paymentCreateIdempotency, paymentHandler.createFromDashboard)
+	// Route Payment API dipasang di grup ini, bukan di protected: yang diterima API key, bukan JWT.
+	// Tanpa RequireRole: APIKeyAuth selalu memasang role merchant.
+	paymentAPI := api.Group("", middleware.APIKeyAuth(deps.APIKeys))
+	paymentAPI.POST("/payments", paymentCreateLimit, paymentCreateIdempotency, paymentHandler.create)
 
 	return router, nil
 }

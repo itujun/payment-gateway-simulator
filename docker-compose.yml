@@ -59,6 +59,7 @@ services:
       JWT_SECRET: xnkOEF0JI0fw2oxOO9UgyYZk2kKpHZ4NUqc0+Zd55OQ=
       ENABLE_API_DOCS: "true"
       ENABLE_SIMULATED_TOPUP: "true"
+      PUBLIC_APP_URL: http://localhost:5173
       # Diambil dari .env di root (dibaca otomatis oleh compose). Tanpa .env semuanya kosong, jadi
       # top-up Midtrans mati dan stack tetap bisa dijalankan tanpa akun Midtrans.
       MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}

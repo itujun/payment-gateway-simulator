@@ -464,6 +464,254 @@ const docTemplate = `{
                 }
             }
         },
+        "/merchant/payments": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Same as POST /payments, for the merchant dashboard: authenticated with the access token instead of the API key.\nShares its rate limit and Idempotency-Key records with POST /payments.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Create a payment request (dashboard)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Unique per invoice intent, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Invoice amount and options",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CreatePaymentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/PaymentRequest"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "CALLBACK_URL_REQUIRED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/payments": {
+            "post": {
+                "security": [
+                    {
+                        "APIKeyAuth": []
+                    }
+                ],
+                "description": "Creates a pending invoice for the merchant who owns the API key. Call it from the merchant's server only; never put the API key in a browser.\namount is a decimal string, e.g. \"25000.50\". expires_in is in seconds (300 to 604800); when omitted the invoice lasts 24 hours, and 0 is rejected.\ncallback_url overrides the merchant's default webhook URL for this invoice; without either, the request is rejected with CALLBACK_URL_REQUIRED.\nShares its rate limit and Idempotency-Key records with POST /merchant/payments: a retry through either route replays the stored response.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Create a payment request (Payment API)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Unique per invoice intent, e.g. your order ID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Invoice amount and options",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CreatePaymentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/PaymentRequest"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED (missing or invalid API key)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "CALLBACK_URL_REQUIRED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/ready": {
             "get": {
                 "description": "Reports whether PostgreSQL and Redis are reachable. Which dependency failed is only logged.",
@@ -1082,6 +1330,33 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "CreatePaymentRequest": {
+            "type": "object",
+            "required": [
+                "amount"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "callback_url": {
+                    "type": "string",
+                    "example": "https://toko.example/webhook"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Kopi susu 2 gelas"
+                },
+                "expires_in": {
+                    "description": "ExpiresIn pointer supaya field yang tidak dikirim (nil, pakai 24 jam) beda dengan 0 (ditolak).",
+                    "type": "integer",
+                    "maximum": 604800,
+                    "minimum": 300,
+                    "example": 900
+                }
+            }
+        },
         "ErrorDetail": {
             "type": "object",
             "required": [
@@ -1189,6 +1464,73 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "format": "uuid"
+                }
+            }
+        },
+        "PaymentRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "callback_url",
+                "checkout_url",
+                "created_at",
+                "currency",
+                "description",
+                "expires_at",
+                "merchant_id",
+                "payment_id",
+                "status"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "callback_url": {
+                    "type": "string",
+                    "example": "https://toko.example/webhook"
+                },
+                "checkout_url": {
+                    "description": "CheckoutURL adalah halaman bayar yang dibagikan merchant ke pelanggan; null bila\nPUBLIC_APP_URL tidak diisi.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "https://paywaysim.example/pay/0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "description": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "Kopi susu 2 gelas"
+                },
+                "expires_at": {
+                    "description": "ExpiresAt adalah batas bayar: invoice hanya bisa dibayar sebelum waktu ini.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "merchant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "payment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending"
+                    ],
+                    "example": "pending"
                 }
             }
         },
@@ -1603,6 +1945,12 @@ const docTemplate = `{
         }
     },
     "securityDefinitions": {
+        "APIKeyAuth": {
+            "description": "Merchant API key from /auth/register/merchant or /merchant/api-key/rotate, written as: Bearer \u003capi_key\u003e. Server-to-server only; never use it in a browser.",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        },
         "BearerAuth": {
             "description": "Access token from /auth/login or /auth/refresh, written as: Bearer \u003caccess_token\u003e",
             "type": "apiKey",

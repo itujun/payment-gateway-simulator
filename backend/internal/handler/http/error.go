@@ -22,6 +22,7 @@ const (
 	codePaymentGateway      = "PAYMENT_GATEWAY_ERROR"
 	codeInvalidSignature    = "INVALID_SIGNATURE"
 	codeTopupNotFound       = "TOPUP_NOT_FOUND"
+	codeCallbackURLRequired = "CALLBACK_URL_REQUIRED"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge

@@ -40,4 +40,8 @@ var (
 	// Rotasi API key jarang dibutuhkan (key hilang atau bocor), dan setiap rotasi mematikan key yang
 	// sedang dipakai server merchant. Jatah ketat per user ini angka PaySim.
 	ruleAPIKeyRotateUser = ratelimit.Rule{Name: "api-key-rotate-user", Limit: 5, Period: time.Hour}
+	// Create payment request menulis satu baris invoice per request. Dihitung per akun merchant
+	// (ByUser), dan dipakai bersama oleh Payment API (API key) dan dashboard (JWT): pindah pintu
+	// tidak menambah jatah. Angka PaySim.
+	rulePaymentCreateUser = ratelimit.Rule{Name: "payment-create-user", Limit: 60, Period: time.Minute}
 )

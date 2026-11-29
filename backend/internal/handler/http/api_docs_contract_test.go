@@ -15,8 +15,11 @@ import (
 // berarti docs juga cocok dengan router. Tanpa test ini, route tanpa anotasi tetap lolos CI:
 // make docs hanya membaca komentar, jadi hasilnya tidak berubah.
 
-// bearerAuth adalah nama security definition di doc.go.
-const bearerAuth = "BearerAuth"
+// Nama security definition di doc.go: access token JWT dan API key merchant.
+const (
+	bearerAuth = "BearerAuth"
+	apiKeyAuth = "APIKeyAuth"
+)
 
 type apiSpec struct {
 	BasePath string                              `json:"basePath"`
@@ -114,10 +117,15 @@ func TestAPIDocs_SecurityMatchesPolicy(t *testing.T) {
 		if !ok {
 			continue // dilaporkan TestAPIDocs_CoversEveryRoute
 		}
-		needsLogin := len(routePolicy[key].roles) > 0
-		if hasBearer := hasSecurity(op, bearerAuth); hasBearer != needsLogin {
-			t.Errorf("%s: @Security %s documented = %v, but the route requires login = %v",
-				key, bearerAuth, hasBearer, needsLogin)
+		p := routePolicy[key]
+		wantBearer := len(p.roles) > 0 && !p.apiKey
+		if hasBearer := hasSecurity(op, bearerAuth); hasBearer != wantBearer {
+			t.Errorf("%s: @Security %s documented = %v, but the route accepts an access token = %v",
+				key, bearerAuth, hasBearer, wantBearer)
+		}
+		if hasAPIKey := hasSecurity(op, apiKeyAuth); hasAPIKey != p.apiKey {
+			t.Errorf("%s: @Security %s documented = %v, but the route accepts an API key = %v",
+				key, apiKeyAuth, hasAPIKey, p.apiKey)
 		}
 	}
 }
@@ -220,8 +228,9 @@ func documentsCode(op specOperation, status, code string) bool {
 }
 
 // restrictsRoles melaporkan apakah route hanya untuk sebagian role, sehingga bisa dijawab 403 FORBIDDEN.
+// Route Payment API tidak pernah: APIKeyAuth selalu memasang role merchant, tanpa RequireRole.
 func restrictsRoles(p policy) bool {
-	if len(p.roles) == 0 {
+	if len(p.roles) == 0 || p.apiKey {
 		return false
 	}
 	for _, role := range allRoles {

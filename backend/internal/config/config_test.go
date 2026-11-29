@@ -203,6 +203,51 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 }
 
+func TestLoadPublicAppURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{name: "unset means no checkout url", raw: "", want: ""},
+		{name: "https origin", raw: "https://paywaysim.example", want: "https://paywaysim.example"},
+		{name: "trailing slash removed", raw: "https://paywaysim.example/", want: "https://paywaysim.example"},
+		{name: "local vite dev server", raw: "http://localhost:5173", want: "http://localhost:5173"},
+		{name: "with path", raw: "https://paywaysim.example/app", wantErr: true},
+		{name: "with query", raw: "https://paywaysim.example?x=1", wantErr: true},
+		{name: "with fragment", raw: "https://paywaysim.example#pay", wantErr: true},
+		{name: "with userinfo", raw: "https://user:pass@paywaysim.example", wantErr: true},
+		{name: "without scheme", raw: "paywaysim.example", wantErr: true},
+		{name: "other scheme", raw: "ftp://paywaysim.example", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("PUBLIC_APP_URL", tt.raw)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.PublicAppURL != tt.want {
+				t.Errorf("PublicAppURL = %q, want %q", cfg.PublicAppURL, tt.want)
+			}
+		})
+	}
+}
+
 // TestLoadFlags menguji semua env bernilai "true"/"false" dengan kasus yang sama.
 func TestLoadFlags(t *testing.T) {
 	flags := map[string]func(*Config) bool{

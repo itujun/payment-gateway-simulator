@@ -26,6 +26,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -105,6 +106,9 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	)
 
 	walletRepo := postgres.NewWalletRepository(pool)
+	merchantRepo := postgres.NewMerchantRepository(pool)
+	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
+		payment.Config{RequireHTTPSCallback: cfg.IsProduction()})
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{
@@ -113,13 +117,16 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		},
 		Auth:                 authService,
 		Wallet:               wallet.NewService(walletRepo),
-		Merchant:             merchant.NewService(postgres.NewMerchantRepository(pool), issuer),
+		Merchant:             merchant.NewService(merchantRepo, issuer),
+		Payment:              paymentService,
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
+		APIKeys:              merchantRepo,
 		RateLimiter:          ratelimit.NewLimiter(redisClient),
 		Idempotency:          idempotency.NewStore(redisClient),
 		TrustedProxies:       cfg.TrustedProxies,
 		SecureCookies:        cfg.IsProduction(),
+		PublicAppURL:         cfg.PublicAppURL,
 		EnableAPIDocs:        cfg.EnableAPIDocs,
 		EnableSimulatedTopup: cfg.EnableSimulatedTopup,
 	})

@@ -15,4 +15,9 @@
 //	@in							header
 //	@name						Authorization
 //	@description				Access token from /auth/login or /auth/refresh, written as: Bearer <access_token>
+//
+//	@securityDefinitions.apikey	APIKeyAuth
+//	@in							header
+//	@name						Authorization
+//	@description				Merchant API key from /auth/register/merchant or /merchant/api-key/rotate, written as: Bearer <api_key>. Server-to-server only; never use it in a browser.
 package httphandler

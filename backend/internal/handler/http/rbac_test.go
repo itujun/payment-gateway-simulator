@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/apierror"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
@@ -22,12 +23,16 @@ import (
 	"go.uber.org/zap"
 )
 
-// policy adalah aturan satu route: siapa boleh memanggil (roles), jatah request-nya (limits),
-// dan nama endpoint middleware Idempotency (idempotency, kosong bila tidak dipasang).
+// policy adalah aturan satu route: siapa boleh memanggil (roles), lewat kredensial apa (apiKey),
+// jatah request-nya (limits), dan nama endpoint middleware Idempotency (idempotency, kosong bila
+// tidak dipasang).
 // roles kosong berarti public (tanpa login); route login memakai roles: allRoles,
 // atau daftar role tertentu, mis. []domain.Role{domain.RoleUser}.
+// apiKey true berarti route Payment API: hanya menerima API key merchant (APIKeyAuth), bukan
+// access token JWT. Route seperti ini selalu roles: merchantOnly.
 type policy struct {
 	roles       []domain.Role
+	apiKey      bool
 	limits      limitPolicy
 	idempotency string
 }
@@ -45,7 +50,10 @@ func limited(rules ...string) limitPolicy { return limitPolicy{rules: rules} }
 
 func exemptLimit(reason string) limitPolicy { return limitPolicy{exemptReason: reason} }
 
-var allRoles = []domain.Role{domain.RoleUser, domain.RoleMerchant, domain.RoleAdmin}
+var (
+	allRoles     = []domain.Role{domain.RoleUser, domain.RoleMerchant, domain.RoleAdmin}
+	merchantOnly = []domain.Role{domain.RoleMerchant}
+)
 
 // routePolicy adalah daftar resmi aturan setiap route. Setiap route di router wajib ada di sini:
 // TestRoutePolicy_CoversEveryRoute gagal bila ada yang terlewat, sedangkan TestRoutePolicy_Enforced,
@@ -79,8 +87,58 @@ var routePolicy = map[string]policy{
 	"POST /api/v1/wallet/topup": {roles: []domain.Role{domain.RoleUser}, limits: limited("topup-user")},
 	// Publik: dipanggil server Midtrans, keasliannya dijaga signature.
 	// Tanpa idempotency: rotasi tidak memindahkan uang (lihat router.go).
-	"POST /api/v1/merchant/api-key/rotate": {roles: []domain.Role{domain.RoleMerchant}, limits: limited("api-key-rotate-user")},
+	"POST /api/v1/merchant/api-key/rotate": {roles: merchantOnly, limits: limited("api-key-rotate-user")},
 	"POST /api/v1/webhooks/midtrans":       {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
+	// Dua pintu create payment request: rule dan endpoint sama, supaya jatah dan catatan
+	// idempotency dipakai bersama.
+	"POST /api/v1/payments": {
+		roles:       merchantOnly,
+		apiKey:      true,
+		limits:      limited("payment-create-user"),
+		idempotency: "payment-create",
+	},
+	"POST /api/v1/merchant/payments": {
+		roles:       merchantOnly,
+		limits:      limited("payment-create-user"),
+		idempotency: "payment-create",
+	},
+}
+
+// testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.
+const testAPIKey = "pws_sk_policy-test-key"
+
+// fakeAPIKeys mengenal testAPIKey sebagai merchant akun acak; key lain tidak dikenal.
+type fakeAPIKeys struct{}
+
+func (fakeAPIKeys) GetMerchantByAPIKeyHash(_ context.Context, hash string) (domain.Merchant, error) {
+	if hash != credential.HashAPIKey(testAPIKey) {
+		return domain.Merchant{}, domain.ErrMerchantNotFound
+	}
+	return domain.Merchant{ID: uuid.New(), UserID: uuid.New()}, nil
+}
+
+// credentialFor membuat header Authorization yang sah untuk route p: API key untuk route Payment
+// API, access token role pertama untuk route login lain, kosong untuk route public.
+func credentialFor(t *testing.T, tokens *token.Manager, p policy) string {
+	t.Helper()
+	switch {
+	case p.apiKey:
+		return "Bearer " + testAPIKey
+	case len(p.roles) > 0:
+		return newBearer(t, tokens, p.roles[0])
+	default:
+		return ""
+	}
+}
+
+// TestRoutePolicy_APIKeyRoutesAreMerchantOnly: APIKeyAuth selalu memasang role merchant, jadi
+// route Payment API yang mencatat role lain berarti policy-nya salah tulis.
+func TestRoutePolicy_APIKeyRoutesAreMerchantOnly(t *testing.T) {
+	for key, p := range routePolicy {
+		if p.apiKey && !slices.Equal(p.roles, merchantOnly) {
+			t.Errorf("%s uses API key auth, so roles must be merchantOnly, got %v", key, p.roles)
+		}
+	}
 }
 
 func TestRoutePolicy_CoversEveryRoute(t *testing.T) {
@@ -124,10 +182,7 @@ func TestRoutePolicy_LimitsEnforced(t *testing.T) {
 			limiter := &recordingLimiter{}
 			router := newPolicyRouter(t, tokens, limiter)
 
-			authorization := ""
-			if len(p.roles) > 0 {
-				authorization = newBearer(t, tokens, p.roles[0])
-			}
+			authorization := credentialFor(t, tokens, p)
 			// Body berisi email supaya rule per email ikut diperiksa.
 			request := httptest.NewRequest(method, path, strings.NewReader(`{"email":"user@example.com"}`))
 			if authorization != "" {
@@ -189,6 +244,27 @@ func TestRoutePolicy_Enforced(t *testing.T) {
 		if len(p.roles) == 0 {
 			continue
 		}
+		// Setiap route ber-login hanya menerima kredensialnya sendiri: route Payment API menolak
+		// access token JWT, dan route dashboard menolak API key.
+		t.Run(key+" with the other credential", func(t *testing.T) {
+			other := "Bearer " + testAPIKey
+			if p.apiKey {
+				other = newBearer(t, tokens, domain.RoleMerchant)
+			}
+			recorder := serveWithToken(router, method, path, other)
+			if code := errorCode(t, recorder); recorder.Code != http.StatusUnauthorized || code != apierror.CodeUnauthorized {
+				t.Errorf("status %d, code %q; want %d %q", recorder.Code, code, http.StatusUnauthorized, apierror.CodeUnauthorized)
+			}
+		})
+		if p.apiKey {
+			t.Run(key+" with API key", func(t *testing.T) {
+				recorder := serveWithToken(router, method, path, credentialFor(t, tokens, p))
+				if code := errorCode(t, recorder); isGuardCode(code) {
+					t.Errorf("valid API key rejected: status %d, code %q", recorder.Code, code)
+				}
+			})
+			continue
+		}
 		for _, role := range allRoles {
 			t.Run(key+" as "+string(role), func(t *testing.T) {
 				recorder := serveWithToken(router, method, path, newBearer(t, tokens, role))
@@ -218,10 +294,7 @@ func TestRoutePolicy_IdempotencyEnforced(t *testing.T) {
 		path = concretePath(path)
 
 		t.Run(key, func(t *testing.T) {
-			authorization := ""
-			if len(p.roles) > 0 {
-				authorization = newBearer(t, tokens, p.roles[0])
-			}
+			authorization := credentialFor(t, tokens, p)
 			store := &recordingStore{}
 			serveIdempotent(newPolicyRouterWith(t, tokens, allowAll{}, store), method, path, authorization)
 
@@ -238,10 +311,7 @@ func TestRoutePolicy_IdempotencyEnforced(t *testing.T) {
 			continue
 		}
 		t.Run(key+" rate limited", func(t *testing.T) {
-			authorization := ""
-			if len(p.roles) > 0 {
-				authorization = newBearer(t, tokens, p.roles[0])
-			}
+			authorization := credentialFor(t, tokens, p)
 			store := &recordingStore{}
 			serveIdempotent(newPolicyRouterWith(t, tokens, denyAll{}, store), method, path, authorization)
 			if len(store.endpoints) != 0 {
@@ -305,7 +375,9 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 		Auth:                 &fakeAuthService{},
 		Wallet:               &fakeWalletService{},
 		Merchant:             &fakeMerchantService{},
+		Payment:              &fakePaymentService{},
 		AccessTokens:         tokens,
+		APIKeys:              fakeAPIKeys{},
 		RateLimiter:          limiter,
 		Idempotency:          store,
 		EnableAPIDocs:        true,
