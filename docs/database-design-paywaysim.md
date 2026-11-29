@@ -430,7 +430,7 @@ TTL:   processing ±60 detik, completed 24 jam
 
 Alur:
 1. Request masuk dengan header `Idempotency-Key`. Header kosong → `400`.
-2. Hitung `request_hash` = SHA-256 dari path param + body kanonik.
+2. Hitung `request_hash` = SHA-256 dari path param + body kanonik. Path param = nilai parameter route (mis. `:id`), bukan path lengkap: nama endpoint di key sudah membedakan operasi, dan satu endpoint boleh punya dua pintu (create payment lewat API key dan dashboard) yang harus saling memutar ulang.
 3. Skrip Lua atomik (setara `SET NX`, mencegah race antara dua request dengan key sama) mencoba membuat key. Kalau key sudah ada:
    - `request_hash` berbeda → `422 IDEMPOTENCY_KEY_REUSED`.
    - status `processing` → `409 IDEMPOTENCY_IN_PROGRESS`.
