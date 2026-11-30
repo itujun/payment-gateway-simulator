@@ -51,6 +51,12 @@ type fakePayments struct {
 	found    domain.CheckoutInvoice
 	foundErr error
 	lookedUp uuid.UUID
+
+	// checkoutResult dan checkoutErr dikembalikan Checkout; checkoutReq mencatat permintaannya
+	// (nil = repository tidak dipanggil).
+	checkoutResult domain.Checkout
+	checkoutErr    error
+	checkoutReq    *domain.CheckoutRequest
 }
 
 type expireCall struct {
@@ -91,9 +97,9 @@ func (f *fakePayments) GetPaymentRequestForCheckout(_ context.Context, id uuid.U
 	return f.found, f.foundErr
 }
 
-// Checkout belum dipakai usecase; diisi di T2.4b.
-func (f *fakePayments) Checkout(context.Context, domain.CheckoutRequest) (domain.Checkout, error) {
-	return domain.Checkout{}, errors.New("not implemented")
+func (f *fakePayments) Checkout(_ context.Context, req domain.CheckoutRequest) (domain.Checkout, error) {
+	f.checkoutReq = &req
+	return f.checkoutResult, f.checkoutErr
 }
 
 var (

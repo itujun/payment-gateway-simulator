@@ -2,6 +2,7 @@ package payment
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -80,6 +81,76 @@ func TestGetCheckout_RepositoryErrors(t *testing.T) {
 			}
 			if view != (CheckoutView{}) {
 				t.Errorf("view = %+v, want empty", view)
+			}
+		})
+	}
+}
+
+func TestCheckout_ForwardsRequest(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	in := CheckoutInput{UserID: uuid.New(), PaymentID: uuid.New(), ReferenceID: uuid.New()}
+	want := domain.Checkout{
+		Invoice:      domain.PaymentRequest{ID: in.PaymentID, Status: domain.PaymentRequestPaid},
+		ReferenceID:  in.ReferenceID,
+		WalletID:     uuid.New(),
+		BalanceAfter: 1_500_000,
+	}
+	payments := &fakePayments{checkoutResult: want}
+	svc := NewService(&fakeMerchants{}, payments, Config{})
+	svc.now = func() time.Time { return now }
+
+	got, err := svc.Checkout(t.Context(), in)
+	if err != nil {
+		t.Fatalf("Checkout: %v", err)
+	}
+	if got != want {
+		t.Errorf("checkout = %+v, want the repository result %+v", got, want)
+	}
+	wantReq := domain.CheckoutRequest{PaymentRequestID: in.PaymentID, UserID: in.UserID, ReferenceID: in.ReferenceID, Now: now}
+	if payments.checkoutReq == nil || *payments.checkoutReq != wantReq {
+		t.Errorf("repository request = %+v, want %+v", payments.checkoutReq, wantReq)
+	}
+}
+
+// Tanpa ReferenceID repository tidak dipanggil: semua pembayaran akan berbagi uuid.Nil.
+func TestCheckout_MissingReference(t *testing.T) {
+	payments := &fakePayments{}
+	svc := NewService(&fakeMerchants{}, payments, Config{})
+
+	_, err := svc.Checkout(t.Context(), CheckoutInput{UserID: uuid.New(), PaymentID: uuid.New()})
+	if !errors.Is(err, errMissingReference) {
+		t.Fatalf("err = %v, want errMissingReference", err)
+	}
+	if payments.checkoutReq != nil {
+		t.Errorf("repository called with %+v, want no call", payments.checkoutReq)
+	}
+}
+
+// Error repository diteruskan apa adanya, supaya handler (T2.4c) bisa memetakannya ke status HTTP.
+func TestCheckout_RepositoryErrors(t *testing.T) {
+	dbErr := errors.New("connection refused")
+	for _, repoErr := range []error{
+		domain.ErrPaymentRequestNotFound,
+		domain.ErrPaymentRequestAlreadyPaid,
+		domain.ErrPaymentRequestExpired,
+		domain.ErrWalletNotFound,
+		domain.ErrUserInactive,
+		domain.ErrMerchantInactive,
+		domain.ErrInsufficientBalance,
+		domain.ErrBalanceLimitExceeded,
+		domain.ErrReferenceReused,
+		dbErr,
+	} {
+		t.Run(repoErr.Error(), func(t *testing.T) {
+			payments := &fakePayments{checkoutErr: fmt.Errorf("checkout: %w", repoErr)}
+			svc := NewService(&fakeMerchants{}, payments, Config{})
+
+			got, err := svc.Checkout(t.Context(), CheckoutInput{UserID: uuid.New(), PaymentID: uuid.New(), ReferenceID: uuid.New()})
+			if !errors.Is(err, repoErr) {
+				t.Errorf("err = %v, want %v", err, repoErr)
+			}
+			if got != (domain.Checkout{}) {
+				t.Errorf("checkout = %+v, want empty on error", got)
 			}
 		})
 	}

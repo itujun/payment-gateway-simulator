@@ -2,6 +2,7 @@ package payment
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
@@ -37,4 +38,34 @@ func (s *Service) GetCheckout(ctx context.Context, userID, paymentID uuid.UUID) 
 		MerchantName: found.MerchantName,
 		PaidByMe:     invoice.PaidBy(userID),
 	}, nil
+}
+
+// errMissingReference berarti Checkout dipanggil tanpa ReferenceID. Itu bug penyusunan route
+// (middleware Idempotency tidak terpasang), bukan kesalahan client: tanpa pengecekan ini semua
+// pembayaran berbagi uuid.Nil, dan pembayaran kedua ditolak sebagai reference yang terpakai.
+var errMissingReference = errors.New("payment: missing reference ID")
+
+// CheckoutInput adalah permintaan membayar invoice PaymentID dengan wallet milik UserID.
+type CheckoutInput struct {
+	// UserID dari access token, bukan dari body request.
+	UserID    uuid.UUID
+	PaymentID uuid.UUID
+	// ReferenceID dari middleware Idempotency (UUIDv5 user + endpoint + Idempotency-Key).
+	ReferenceID uuid.UUID
+}
+
+// Checkout membayar invoice dengan saldo wallet. Semua aturan (status, batas bayar, saldo, akun
+// aktif di kedua pihak) diperiksa repository pada baris yang terkunci, jadi usecase hanya mengisi
+// jam: batas bayar dibandingkan dengan s.now(), jam yang sama dengan scanner auto-expire dan
+// halaman bayar. Error repository diteruskan apa adanya (lihat domain.PaymentRequestRepository).
+func (s *Service) Checkout(ctx context.Context, in CheckoutInput) (domain.Checkout, error) {
+	if in.ReferenceID == uuid.Nil {
+		return domain.Checkout{}, errMissingReference
+	}
+	return s.payments.Checkout(ctx, domain.CheckoutRequest{
+		PaymentRequestID: in.PaymentID,
+		UserID:           in.UserID,
+		ReferenceID:      in.ReferenceID,
+		Now:              s.now(),
+	})
 }
