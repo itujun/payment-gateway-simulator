@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -57,4 +58,34 @@ func (q *Queries) CreatePaymentRequest(ctx context.Context, arg CreatePaymentReq
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const expireDuePaymentRequests = `-- name: ExpireDuePaymentRequests :execrows
+UPDATE payment_requests
+SET status = 'expired', updated_at = now()
+WHERE status = 'pending' AND id IN (
+    SELECT due.id FROM payment_requests AS due
+    WHERE due.status = 'pending' AND due.expires_at <= $1
+    ORDER BY due.expires_at
+    LIMIT $2
+    FOR NO KEY UPDATE SKIP LOCKED
+)
+`
+
+type ExpireDuePaymentRequestsParams struct {
+	Now       time.Time
+	BatchSize int32
+}
+
+// Scanner auto-expire (T2.3): satu batch invoice pending yang batas bayarnya sudah lewat
+// (expires_at <= @now, sama dengan IsExpired), paling lama dulu. SKIP LOCKED melewati invoice
+// yang sedang dikunci checkout, jadi scanner tidak pernah menahan pembayaran; putaran berikutnya
+// menanganinya bila checkout batal. Baris yang dikunci subquery dibaca ulang dalam versi terbaru,
+// jadi invoice yang baru saja paid tidak ikut; status = 'pending' di luar subquery penjaga kedua.
+func (q *Queries) ExpireDuePaymentRequests(ctx context.Context, arg ExpireDuePaymentRequestsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireDuePaymentRequests, arg.Now, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

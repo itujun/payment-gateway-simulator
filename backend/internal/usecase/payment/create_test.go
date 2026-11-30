@@ -39,6 +39,18 @@ func (f *fakeMerchants) UpdateMerchantAPIKey(context.Context, uuid.UUID, string,
 type fakePayments struct {
 	draft *domain.PaymentRequestDraft
 	err   error
+
+	// expireResults adalah jumlah yang dikembalikan ExpireDuePaymentRequests per panggilan,
+	// berurutan; expireErr ikut dikembalikan pada hasil terakhir. expireCalls mencatat argumen
+	// setiap panggilan.
+	expireResults []int
+	expireErr     error
+	expireCalls   []expireCall
+}
+
+type expireCall struct {
+	now   time.Time
+	limit int
 }
 
 func (f *fakePayments) CreatePaymentRequest(_ context.Context, draft domain.PaymentRequestDraft) (domain.PaymentRequest, error) {
@@ -54,6 +66,19 @@ func (f *fakePayments) CreatePaymentRequest(_ context.Context, draft domain.Paym
 		CallbackURL: draft.CallbackURL,
 		Status:      domain.PaymentRequestPending,
 	}, nil
+}
+
+func (f *fakePayments) ExpireDuePaymentRequests(_ context.Context, now time.Time, limit int) (int, error) {
+	f.expireCalls = append(f.expireCalls, expireCall{now: now, limit: limit})
+	i := len(f.expireCalls) - 1
+	switch {
+	case i >= len(f.expireResults):
+		return 0, errors.New("unexpected extra batch")
+	case i == len(f.expireResults)-1:
+		return f.expireResults[i], f.expireErr
+	default:
+		return f.expireResults[i], nil
+	}
 }
 
 var (

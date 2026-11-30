@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
@@ -34,6 +35,25 @@ func (r *PaymentRequestRepository) CreatePaymentRequest(ctx context.Context, dra
 		return domain.PaymentRequest{}, fmt.Errorf("create payment request: %w", err)
 	}
 	return toDomainPaymentRequest(row)
+}
+
+// ExpireDuePaymentRequests menjalankan satu batch scanner auto-expire lewat satu UPDATE (lihat
+// komentar query). Tanpa transaction tambahan: statement tunggal sudah atomik, dan lock baris
+// dilepas begitu statement selesai.
+func (r *PaymentRequestRepository) ExpireDuePaymentRequests(ctx context.Context, now time.Time, limit int) (int, error) {
+	// Limit selalu dari usecase. Nol atau negatif adalah bug pemanggil, bukan "tanpa batas".
+	if limit < 1 || limit > math.MaxInt32 {
+		return 0, fmt.Errorf("expire due payment requests: invalid limit %d", limit)
+	}
+	n, err := sqlcgen.New(r.pool).ExpireDuePaymentRequests(ctx, sqlcgen.ExpireDuePaymentRequestsParams{
+		Now:       now,
+		BatchSize: int32(limit),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("expire due payment requests: %w", err)
+	}
+	// n paling banyak limit, yang sudah dicek muat di int32.
+	return int(n), nil
 }
 
 func toDomainPaymentRequest(p sqlcgen.PaymentRequest) (domain.PaymentRequest, error) {

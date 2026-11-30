@@ -68,4 +68,8 @@ type PaymentRequestDraft struct {
 type PaymentRequestRepository interface {
 	// CreatePaymentRequest mencatat invoice pending baru dari draft. Saldo siapa pun tidak berubah.
 	CreatePaymentRequest(ctx context.Context, draft PaymentRequestDraft) (PaymentRequest, error)
+	// ExpireDuePaymentRequests menandai expired paling banyak limit invoice pending yang sudah
+	// kedaluwarsa pada now (aturan IsExpired), paling lama dulu, dan mengembalikan jumlahnya.
+	// Invoice yang sedang dikunci transaction lain dilewati, bukan ditunggu.
+	ExpireDuePaymentRequests(ctx context.Context, now time.Time, limit int) (int, error)
 }

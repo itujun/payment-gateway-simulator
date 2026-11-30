@@ -10,3 +10,19 @@ VALUES (
     now() + make_interval(secs => @expires_in_seconds::bigint)
 )
 RETURNING *;
+
+-- name: ExpireDuePaymentRequests :execrows
+-- Scanner auto-expire (T2.3): satu batch invoice pending yang batas bayarnya sudah lewat
+-- (expires_at <= @now, sama dengan IsExpired), paling lama dulu. SKIP LOCKED melewati invoice
+-- yang sedang dikunci checkout, jadi scanner tidak pernah menahan pembayaran; putaran berikutnya
+-- menanganinya bila checkout batal. Baris yang dikunci subquery dibaca ulang dalam versi terbaru,
+-- jadi invoice yang baru saja paid tidak ikut; status = 'pending' di luar subquery penjaga kedua.
+UPDATE payment_requests
+SET status = 'expired', updated_at = now()
+WHERE status = 'pending' AND id IN (
+    SELECT due.id FROM payment_requests AS due
+    WHERE due.status = 'pending' AND due.expires_at <= @now
+    ORDER BY due.expires_at
+    LIMIT @batch_size
+    FOR NO KEY UPDATE SKIP LOCKED
+);
