@@ -403,3 +403,52 @@ func TestLoadMidtrans(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadPaymentExpiry(t *testing.T) {
+	tests := []struct {
+		name      string
+		interval  string
+		batchSize string
+		want      PaymentExpiry
+		wantErr   bool
+	}{
+		{name: "defaults", want: PaymentExpiry{Interval: time.Minute, BatchSize: 500}},
+		{name: "explicit values", interval: "30s", batchSize: "100", want: PaymentExpiry{Interval: 30 * time.Second, BatchSize: 100}},
+		{name: "smallest values", interval: "1s", batchSize: "1", want: PaymentExpiry{Interval: time.Second, BatchSize: 1}},
+		{name: "largest values", interval: "1h", batchSize: "10000", want: PaymentExpiry{Interval: time.Hour, BatchSize: 10000}},
+		{name: "interval without unit", interval: "60", wantErr: true},
+		{name: "interval too short", interval: "999ms", wantErr: true},
+		{name: "interval too long", interval: "61m", wantErr: true},
+		{name: "zero interval", interval: "0s", wantErr: true},
+		{name: "zero batch", batchSize: "0", wantErr: true},
+		{name: "negative batch", batchSize: "-5", wantErr: true},
+		{name: "batch too large", batchSize: "10001", wantErr: true},
+		{name: "batch not a number", batchSize: "500x", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("PAYMENT_EXPIRY_INTERVAL", tt.interval)
+			t.Setenv("PAYMENT_EXPIRY_BATCH_SIZE", tt.batchSize)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.PaymentExpiry != tt.want {
+				t.Errorf("PaymentExpiry = %+v, want %+v", cfg.PaymentExpiry, tt.want)
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/worker"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 )
@@ -133,6 +135,19 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)
 	}
+
+	// Worker latar belakang terikat ctx utama. Saat run selesai (shutdown maupun server error),
+	// ctx dibatalkan lalu putaran yang sedang berjalan ditunggu. Defer ini didaftarkan setelah
+	// pool.Close, jadi berjalan lebih dulu: pool baru ditutup setelah worker berhenti.
+	var workers sync.WaitGroup
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
+	workers.Go(func() {
+		worker.Run(ctx, appLogger, worker.PaymentExpiry(paymentService, appLogger,
+			cfg.PaymentExpiry.Interval, cfg.PaymentExpiry.BatchSize))
+	})
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

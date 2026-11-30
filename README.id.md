@@ -147,6 +147,8 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `MIDTRANS_NOTIFICATION_URL` | Opsional. URL `https://` lengkap yang dihubungi Midtrans setelah pembayaran, dikirim per transaksi (`X-Override-Notification`); path-nya `/api/v1/webhooks/midtrans`. Untuk kerja lokal, pakai tunnel seperti ngrok. Kosong berarti memakai Notification URL di dashboard Midtrans |
 | `MIDTRANS_FINISH_URL` | Opsional. Halaman frontend `http://` atau `https://` lengkap, tujuan browser setelah selesai di Snap. Kosong berarti memakai Finish URL di dashboard Midtrans |
 | `MIDTRANS_TIMEOUT` | Opsional, bawaan `8s`. Batas waktu satu panggilan ke API Midtrans, lebih dari 0 dan maksimal `15s` |
+| `PAYMENT_EXPIRY_INTERVAL` | Opsional, bawaan `1m`. Seberapa sering scanner latar belakang menandai invoice pending yang lewat batas bayar menjadi `expired`, dari `1s` sampai `1h`. Checkout memeriksa batas bayar sendiri, jadi nilai ini hanya menentukan seberapa cepat daftar invoice menampilkan `expired` |
+| `PAYMENT_EXPIRY_BATCH_SIZE` | Opsional, bawaan `500`. Jumlah invoice paling banyak yang ditandai dalam satu update database, dari `1` sampai `10000`; scanner mengulang batch sampai habis |
 
 ## Troubleshooting
 

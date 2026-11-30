@@ -33,6 +33,15 @@ const (
 	// Key Midtrans Sandbox berawalan "SB-". Akun sandbox lama bisa punya key tanpa prefix ini,
 	// jadi yang ditolak hanya kombinasi yang pasti salah: key sandbox dengan MIDTRANS_ENV=production.
 	midtransSandboxKeyPrefix = "SB-"
+
+	// Scanner auto-expire invoice. Checkout memeriksa expires_at sendiri, jadi scanner hanya
+	// merapikan status untuk daftar invoice; satu menit sudah cukup.
+	defaultPaymentExpiryInterval = time.Minute
+	minPaymentExpiryInterval     = time.Second
+	maxPaymentExpiryInterval     = time.Hour
+	// Satu batch = satu UPDATE; batch besar menahan lock baris lebih lama.
+	defaultPaymentExpiryBatchSize = 500
+	maxPaymentExpiryBatchSize     = 10_000
 )
 
 // Nilai yang valid untuk MIDTRANS_ENV.
@@ -65,6 +74,17 @@ type Config struct {
 	PublicAppURL string
 	// Midtrans adalah koneksi ke Midtrans Snap API untuk top-up.
 	Midtrans Midtrans
+	// PaymentExpiry mengatur scanner auto-expire invoice.
+	PaymentExpiry PaymentExpiry
+}
+
+// PaymentExpiry adalah pengaturan scanner yang menandai expired invoice pending yang batas
+// bayarnya sudah lewat.
+type PaymentExpiry struct {
+	// Interval adalah jarak antar putaran scanner.
+	Interval time.Duration
+	// BatchSize adalah jumlah invoice paling banyak yang ditandai dalam satu UPDATE.
+	BatchSize int
 }
 
 // Midtrans adalah konfigurasi Midtrans Snap API. Lingkungan Midtrans terpisah dari APP_ENV:
@@ -105,8 +125,10 @@ func Load() (*Config, error) {
 	enableSimulatedTopup, enableSimulatedTopupErr := parseFlag("ENABLE_SIMULATED_TOPUP")
 	publicAppURL, publicAppURLErr := parsePublicAppURL(os.Getenv("PUBLIC_APP_URL"))
 	midtrans, midtransErr := parseMidtrans(env)
+	paymentExpiry, paymentExpiryErr := parsePaymentExpiry()
 	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
-		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, publicAppURLErr, midtransErr); err != nil {
+		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, publicAppURLErr, midtransErr,
+		paymentExpiryErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -121,6 +143,7 @@ func Load() (*Config, error) {
 		EnableSimulatedTopup: enableSimulatedTopup,
 		PublicAppURL:         publicAppURL,
 		Midtrans:             midtrans,
+		PaymentExpiry:        paymentExpiry,
 	}, nil
 }
 
@@ -289,6 +312,35 @@ func parseMidtrans(appEnv string) (Midtrans, error) {
 		return Midtrans{}, err
 	}
 	return m, nil
+}
+
+// parsePaymentExpiry membaca PAYMENT_EXPIRY_INTERVAL dan PAYMENT_EXPIRY_BATCH_SIZE; keduanya
+// opsional dan memakai nilai bawaan bila kosong.
+func parsePaymentExpiry() (PaymentExpiry, error) {
+	p := PaymentExpiry{Interval: defaultPaymentExpiryInterval, BatchSize: defaultPaymentExpiryBatchSize}
+	var errs []error
+
+	if raw := os.Getenv("PAYMENT_EXPIRY_INTERVAL"); raw != "" {
+		interval, err := time.ParseDuration(raw)
+		if err != nil || interval < minPaymentExpiryInterval || interval > maxPaymentExpiryInterval {
+			errs = append(errs, fmt.Errorf("PAYMENT_EXPIRY_INTERVAL must be a duration from %s to %s (e.g. 1m), got %q",
+				minPaymentExpiryInterval, maxPaymentExpiryInterval, raw))
+		}
+		p.Interval = interval
+	}
+	if raw := os.Getenv("PAYMENT_EXPIRY_BATCH_SIZE"); raw != "" {
+		size, err := strconv.Atoi(raw)
+		if err != nil || size < 1 || size > maxPaymentExpiryBatchSize {
+			errs = append(errs, fmt.Errorf("PAYMENT_EXPIRY_BATCH_SIZE must be a number from 1 to %d, got %q",
+				maxPaymentExpiryBatchSize, raw))
+		}
+		p.BatchSize = size
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return PaymentExpiry{}, err
+	}
+	return p, nil
 }
 
 // isAbsoluteURL melaporkan apakah raw adalah URL lengkap (skema + host) dengan salah satu skema schemes.
