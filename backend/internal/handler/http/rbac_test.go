@@ -104,6 +104,11 @@ var routePolicy = map[string]policy{
 	},
 	// Halaman bayar: hanya membaca, jadi berbagi jatah bacaan user.
 	"GET /api/v1/payments/:id": {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
+	"POST /api/v1/payments/:id/pay": {
+		roles:       []domain.Role{domain.RoleUser},
+		limits:      limited("checkout-user"),
+		idempotency: "payment-checkout",
+	},
 }
 
 // testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.

@@ -789,6 +789,132 @@ const docTemplate = `{
                 }
             }
         },
+        "/payments/{id}/pay": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Pays the invoice in one database transaction: the caller's wallet is debited, the merchant's balance is credited, and the invoice becomes paid. No request body.\nPaying an invoice the caller already paid returns the original receipt (201) without moving money again, even with a new Idempotency-Key.\nA retry with the same Idempotency-Key replays the stored 201 or 422 response.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Pay a payment request with wallet balance",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Payment request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique per payment attempt, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/CheckoutResult"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR (id is not a UUID), IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "PAYMENT_NOT_FOUND",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "PAYMENT_ALREADY_PAID (by another user, or refunded) or IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying (IDEMPOTENCY_IN_PROGRESS only)"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "PAYMENT_EXPIRED, INSUFFICIENT_BALANCE, MERCHANT_INACTIVE, BALANCE_LIMIT_EXCEEDED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/ready": {
             "get": {
                 "description": "Reports whether PostgreSQL and Redis are reachable. Which dependency failed is only logged.",
@@ -1469,6 +1595,59 @@ const docTemplate = `{
                         "refunded"
                     ],
                     "example": "pending"
+                }
+            }
+        },
+        "CheckoutResult": {
+            "type": "object",
+            "required": [
+                "amount",
+                "balance_after",
+                "currency",
+                "paid_at",
+                "payment_id",
+                "reference_id",
+                "status",
+                "wallet_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "balance_after": {
+                    "type": "string",
+                    "example": "74999.50"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "paid_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "payment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "paid"
+                    ],
+                    "example": "paid"
+                },
+                "wallet_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

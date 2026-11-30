@@ -31,6 +31,10 @@ const (
 // retry lewat pintu mana pun dengan key yang sama memutar ulang response yang sama.
 const endpointPaymentCreate = "payment-create"
 
+// endpointPaymentCheckout adalah nama endpoint idempotency bayar invoice. Seperti endpoint lain,
+// ikut membentuk reference_id di ledger, jadi tidak boleh diganti setelah dipakai.
+const endpointPaymentCheckout = "payment-checkout"
+
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
@@ -184,6 +188,13 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	// grupnya protected: route ini menerima access token, bukan API key.
 	checkoutRoutes := protected.Group("/payments", middleware.RequireRole(domain.RoleUser))
 	checkoutRoutes.GET("/:id", limit(ruleUserRead, middleware.ByUser), paymentHandler.getCheckout)
+	// Bayar invoice dengan saldo wallet. Tanpa body: invoice dari path, pembayar dari token. ID invoice
+	// ikut sidik jari Idempotency, jadi key yang sama untuk invoice lain dijawab 422, bukan replay.
+	checkoutRoutes.POST("/:id/pay",
+		limit(ruleCheckoutUser, middleware.ByUser),
+		middleware.Idempotency(deps.Idempotency, endpointPaymentCheckout, middleware.ByUser),
+		paymentHandler.pay,
+	)
 
 	return router, nil
 }

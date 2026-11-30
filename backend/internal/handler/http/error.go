@@ -24,6 +24,9 @@ const (
 	codeTopupNotFound       = "TOPUP_NOT_FOUND"
 	codeCallbackURLRequired = "CALLBACK_URL_REQUIRED"
 	codePaymentNotFound     = "PAYMENT_NOT_FOUND"
+	codePaymentAlreadyPaid  = "PAYMENT_ALREADY_PAID"
+	codePaymentExpired      = "PAYMENT_EXPIRED"
+	codeMerchantInactive    = "MERCHANT_INACTIVE"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge

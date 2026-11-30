@@ -44,4 +44,8 @@ var (
 	// (ByUser), dan dipakai bersama oleh Payment API (API key) dan dashboard (JWT): pindah pintu
 	// tidak menambah jatah. Angka PaySim.
 	rulePaymentCreateUser = ratelimit.Rule{Name: "payment-create-user", Limit: 60, Period: time.Minute}
+	// Checkout mengunci tiga baris (invoice, wallet, merchant) dan memindahkan uang, sama beratnya
+	// dengan transfer, jadi jatahnya sama: 20 per menit per user (angka PaySim). Retry dengan
+	// Idempotency-Key yang sama ikut menghitung, karena rate limit diperiksa lebih dulu.
+	ruleCheckoutUser = ratelimit.Rule{Name: "checkout-user", Limit: 20, Period: time.Minute}
 )
