@@ -23,6 +23,7 @@ const (
 	codeInvalidSignature    = "INVALID_SIGNATURE"
 	codeTopupNotFound       = "TOPUP_NOT_FOUND"
 	codeCallbackURLRequired = "CALLBACK_URL_REQUIRED"
+	codePaymentNotFound     = "PAYMENT_NOT_FOUND"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge
@@ -45,6 +46,10 @@ const messageInvalidMoney = `Nominal harus angka rupiah tanpa tanda dan pemisah 
 
 // messageInvalidTopupAmount dipakai top-up simulasi dan top-up Midtrans, yang aturan nominalnya sama.
 const messageInvalidTopupAmount = "Nominal top-up harus rupiah utuh antara Rp10.000 dan Rp10.000.000"
+
+// messagePaymentNotFound dipakai route yang membaca invoice lewat ID di path (halaman bayar,
+// checkout T2.4).
+const messagePaymentNotFound = "Payment request tidak ditemukan"
 
 // messageSessionExpired sengaja sama untuk cookie kosong, token tidak dikenal, kedaluwarsa,
 // dan token yang dipakai ulang: client cukup tahu harus login ulang.

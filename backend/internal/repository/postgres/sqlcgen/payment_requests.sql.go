@@ -89,3 +89,37 @@ func (q *Queries) ExpireDuePaymentRequests(ctx context.Context, arg ExpireDuePay
 	}
 	return result.RowsAffected(), nil
 }
+
+const getPaymentRequestForCheckout = `-- name: GetPaymentRequestForCheckout :one
+SELECT p.id, p.merchant_id, p.amount, p.description, p.callback_url, p.status, p.paid_by_user_id, p.expires_at, p.paid_at, p.created_at, p.updated_at, m.business_name
+FROM payment_requests AS p
+JOIN merchants AS m ON m.id = p.merchant_id
+WHERE p.id = $1
+`
+
+type GetPaymentRequestForCheckoutRow struct {
+	PaymentRequest PaymentRequest
+	BusinessName   string
+}
+
+// Halaman bayar (T2.14): invoice beserta nama bisnis merchant-nya dalam satu query. Tanpa lock:
+// hanya untuk ditampilkan, checkout (T2.4) membaca dan mengunci barisnya lagi sebelum uang pindah.
+func (q *Queries) GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (GetPaymentRequestForCheckoutRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentRequestForCheckout, id)
+	var i GetPaymentRequestForCheckoutRow
+	err := row.Scan(
+		&i.PaymentRequest.ID,
+		&i.PaymentRequest.MerchantID,
+		&i.PaymentRequest.Amount,
+		&i.PaymentRequest.Description,
+		&i.PaymentRequest.CallbackURL,
+		&i.PaymentRequest.Status,
+		&i.PaymentRequest.PaidByUserID,
+		&i.PaymentRequest.ExpiresAt,
+		&i.PaymentRequest.PaidAt,
+		&i.PaymentRequest.CreatedAt,
+		&i.PaymentRequest.UpdatedAt,
+		&i.BusinessName,
+	)
+	return i, err
+}

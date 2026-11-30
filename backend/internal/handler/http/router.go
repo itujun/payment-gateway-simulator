@@ -180,6 +180,10 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	// Tanpa RequireRole: APIKeyAuth selalu memasang role merchant.
 	paymentAPI := api.Group("", middleware.APIKeyAuth(deps.APIKeys))
 	paymentAPI.POST("/payments", paymentCreateLimit, paymentCreateIdempotency, paymentHandler.create)
+	// Halaman bayar invoice untuk user (JWT). Path diawali /payments seperti Payment API, tetapi
+	// grupnya protected: route ini menerima access token, bukan API key.
+	checkoutRoutes := protected.Group("/payments", middleware.RequireRole(domain.RoleUser))
+	checkoutRoutes.GET("/:id", limit(ruleUserRead, middleware.ByUser), paymentHandler.getCheckout)
 
 	return router, nil
 }

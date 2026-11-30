@@ -705,6 +705,83 @@
                 }
             }
         },
+        "/payments/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the invoice shown on the checkout page: merchant name, amount, and status. Any user account holding the link may open it.\nstatus is effective: a pending invoice past expires_at is returned as expired even before the expiry scanner marks it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Get a payment request for checkout",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Payment request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CheckoutPayment"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR (id is not a UUID)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "PAYMENT_NOT_FOUND",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ready": {
             "get": {
                 "description": "Reports whether PostgreSQL and Redis are reachable. Which dependency failed is only logged.",
@@ -1323,6 +1400,71 @@
         }
     },
     "definitions": {
+        "CheckoutPayment": {
+            "type": "object",
+            "required": [
+                "amount",
+                "currency",
+                "description",
+                "expires_at",
+                "merchant_name",
+                "paid_at",
+                "paid_by_me",
+                "payment_id",
+                "status"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "description": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "Kopi susu 2 gelas"
+                },
+                "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "merchant_name": {
+                    "type": "string",
+                    "example": "TokoKopi"
+                },
+                "paid_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "paid_by_me": {
+                    "description": "PaidByMe true bila invoice dibayar oleh user pemilik access token.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "payment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "description": "Status efektif: pending yang sudah lewat expires_at dikirim expired.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "paid",
+                        "expired",
+                        "refunded"
+                    ],
+                    "example": "pending"
+                }
+            }
+        },
         "CreatePaymentRequest": {
             "type": "object",
             "required": [

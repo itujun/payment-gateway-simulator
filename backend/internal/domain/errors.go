@@ -17,6 +17,9 @@ var ErrWalletNotFound = errors.New("wallet not found")
 // ErrMerchantNotFound berarti tidak ada merchant dengan kunci pencarian tersebut.
 var ErrMerchantNotFound = errors.New("merchant not found")
 
+// ErrPaymentRequestNotFound berarti tidak ada payment request (invoice) dengan ID tersebut.
+var ErrPaymentRequestNotFound = errors.New("payment request not found")
+
 // ErrInvalidMoney berarti teks bukan nominal rupiah yang sah (lihat ParseMoney).
 var ErrInvalidMoney = errors.New("invalid money format")
 

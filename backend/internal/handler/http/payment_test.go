@@ -19,16 +19,30 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// fakePaymentService mencatat input Create dan mengembalikan hasil yang disiapkan test.
+// fakePaymentService mencatat input dan mengembalikan hasil yang disiapkan test.
 type fakePaymentService struct {
 	invoice domain.PaymentRequest
 	err     error
 	got     *payment.CreateInput
+
+	view     payment.CheckoutView
+	checkout *checkoutCall
+	viewErr  error
+}
+
+// checkoutCall adalah argumen GetCheckout yang diterima fake.
+type checkoutCall struct {
+	userID, paymentID uuid.UUID
 }
 
 func (f *fakePaymentService) Create(_ context.Context, in payment.CreateInput) (domain.PaymentRequest, error) {
 	f.got = &in
 	return f.invoice, f.err
+}
+
+func (f *fakePaymentService) GetCheckout(_ context.Context, userID, paymentID uuid.UUID) (payment.CheckoutView, error) {
+	f.checkout = &checkoutCall{userID: userID, paymentID: paymentID}
+	return f.view, f.viewErr
 }
 
 var (

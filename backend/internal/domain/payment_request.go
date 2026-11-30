@@ -51,6 +51,18 @@ func (p PaymentRequest) IsExpired(now time.Time) bool {
 		(p.Status == PaymentRequestPending && !now.Before(p.ExpiresAt))
 }
 
+// PaidBy melaporkan apakah invoice pernah dibayar oleh userID. Tetap true setelah refunded,
+// karena pembayarnya tidak berubah.
+func (p PaymentRequest) PaidBy(userID uuid.UUID) bool {
+	return p.PaidByUserID != nil && *p.PaidByUserID == userID
+}
+
+// CheckoutInvoice adalah invoice beserta nama bisnis merchant-nya, untuk halaman bayar.
+type CheckoutInvoice struct {
+	Invoice      PaymentRequest
+	MerchantName string
+}
+
 // PaymentRequestDraft adalah isi invoice baru yang sudah divalidasi usecase. ID, status pending,
 // dan waktu dibuat diisi database.
 type PaymentRequestDraft struct {
@@ -72,4 +84,8 @@ type PaymentRequestRepository interface {
 	// kedaluwarsa pada now (aturan IsExpired), paling lama dulu, dan mengembalikan jumlahnya.
 	// Invoice yang sedang dikunci transaction lain dilewati, bukan ditunggu.
 	ExpireDuePaymentRequests(ctx context.Context, now time.Time, limit int) (int, error)
+	// GetPaymentRequestForCheckout membaca invoice beserta nama merchant-nya tanpa lock, apa
+	// adanya (status pending yang sudah lewat batas tidak diubah). ErrPaymentRequestNotFound bila
+	// tidak ada.
+	GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (CheckoutInvoice, error)
 }

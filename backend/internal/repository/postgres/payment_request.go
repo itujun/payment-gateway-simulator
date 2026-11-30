@@ -2,12 +2,15 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -54,6 +57,22 @@ func (r *PaymentRequestRepository) ExpireDuePaymentRequests(ctx context.Context,
 	}
 	// n paling banyak limit, yang sudah dicek muat di int32.
 	return int(n), nil
+}
+
+// GetPaymentRequestForCheckout membaca invoice dan nama merchant-nya lewat satu JOIN, tanpa lock.
+func (r *PaymentRequestRepository) GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (domain.CheckoutInvoice, error) {
+	row, err := sqlcgen.New(r.pool).GetPaymentRequestForCheckout(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.CheckoutInvoice{}, domain.ErrPaymentRequestNotFound
+	}
+	if err != nil {
+		return domain.CheckoutInvoice{}, fmt.Errorf("get payment request for checkout: %w", err)
+	}
+	invoice, err := toDomainPaymentRequest(row.PaymentRequest)
+	if err != nil {
+		return domain.CheckoutInvoice{}, err
+	}
+	return domain.CheckoutInvoice{Invoice: invoice, MerchantName: row.BusinessName}, nil
 }
 
 func toDomainPaymentRequest(p sqlcgen.PaymentRequest) (domain.PaymentRequest, error) {

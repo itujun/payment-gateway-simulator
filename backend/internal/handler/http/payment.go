@@ -19,6 +19,7 @@ import (
 // PaymentService adalah method usecase payment request yang dipakai handler.
 type PaymentService interface {
 	Create(ctx context.Context, in payment.CreateInput) (domain.PaymentRequest, error)
+	GetCheckout(ctx context.Context, userID, paymentID uuid.UUID) (payment.CheckoutView, error)
 }
 
 // checkoutPath adalah halaman bayar di frontend (Fase 3); checkout_url = PublicAppURL + checkoutPath + id.

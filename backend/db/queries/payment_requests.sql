@@ -26,3 +26,11 @@ WHERE status = 'pending' AND id IN (
     LIMIT @batch_size
     FOR NO KEY UPDATE SKIP LOCKED
 );
+
+-- name: GetPaymentRequestForCheckout :one
+-- Halaman bayar (T2.14): invoice beserta nama bisnis merchant-nya dalam satu query. Tanpa lock:
+-- hanya untuk ditampilkan, checkout (T2.4) membaca dan mengunci barisnya lagi sebelum uang pindah.
+SELECT sqlc.embed(p), m.business_name
+FROM payment_requests AS p
+JOIN merchants AS m ON m.id = p.merchant_id
+WHERE p.id = $1;

@@ -1,5 +1,5 @@
 // Package payment berisi logika bisnis payment request (invoice) merchant: create (T2.2),
-// scanner auto-expire (T2.3), lalu checkout (T2.4).
+// scanner auto-expire (T2.3), halaman bayar (T2.14), lalu checkout (T2.4).
 package payment
 
 import (

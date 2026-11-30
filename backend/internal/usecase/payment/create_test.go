@@ -46,6 +46,11 @@ type fakePayments struct {
 	expireResults []int
 	expireErr     error
 	expireCalls   []expireCall
+
+	// found dan foundErr dikembalikan GetPaymentRequestForCheckout; lookedUp mencatat ID-nya.
+	found    domain.CheckoutInvoice
+	foundErr error
+	lookedUp uuid.UUID
 }
 
 type expireCall struct {
@@ -79,6 +84,11 @@ func (f *fakePayments) ExpireDuePaymentRequests(_ context.Context, now time.Time
 	default:
 		return f.expireResults[i], nil
 	}
+}
+
+func (f *fakePayments) GetPaymentRequestForCheckout(_ context.Context, id uuid.UUID) (domain.CheckoutInvoice, error) {
+	f.lookedUp = id
+	return f.found, f.foundErr
 }
 
 var (
