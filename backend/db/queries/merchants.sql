@@ -35,3 +35,19 @@ SELECT sqlc.embed(m), u.is_active
 FROM merchants AS m
 JOIN users AS u ON u.id = m.user_id
 WHERE m.user_id = $1;
+
+-- name: LockMerchantByID :one
+-- Checkout (T2.4): mengunci baris merchant penerima pembayaran, lalu membaca status akun
+-- pemiliknya. OF m: baris users cukup dibaca, sama dengan LockWalletByID.
+SELECT sqlc.embed(m), u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.id = $1
+FOR NO KEY UPDATE OF m;
+
+-- name: UpdateMerchantBalance :exec
+-- Hanya dipanggil setelah LockMerchantByID di transaction yang sama.
+-- updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+UPDATE merchants
+SET balance = $2, updated_at = now()
+WHERE id = $1;

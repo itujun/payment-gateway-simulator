@@ -33,7 +33,8 @@ func TestWalletDebit(t *testing.T) {
 	}
 }
 
-func TestWalletCredit(t *testing.T) {
+// Wallet dan merchant berbagi aturan Credit, jadi tabel yang sama dijalankan untuk keduanya.
+func TestCredit(t *testing.T) {
 	tests := []struct {
 		name        string
 		balance     Money
@@ -49,13 +50,22 @@ func TestWalletCredit(t *testing.T) {
 		{"negative amount", 10_000, -500, ErrInvalidAmount, 10_000},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run("wallet/"+tt.name, func(t *testing.T) {
 			w := Wallet{Balance: tt.balance}
 			if err := w.Credit(tt.amount); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Credit(%d) err = %v, want %v", tt.amount, err, tt.wantErr)
 			}
 			if w.Balance != tt.wantBalance {
 				t.Errorf("balance = %d, want %d", w.Balance, tt.wantBalance)
+			}
+		})
+		t.Run("merchant/"+tt.name, func(t *testing.T) {
+			m := Merchant{Balance: tt.balance}
+			if err := m.Credit(tt.amount); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Credit(%d) err = %v, want %v", tt.amount, err, tt.wantErr)
+			}
+			if m.Balance != tt.wantBalance {
+				t.Errorf("balance = %d, want %d", m.Balance, tt.wantBalance)
 			}
 		})
 	}

@@ -123,3 +123,66 @@ func (q *Queries) GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID
 	)
 	return i, err
 }
+
+const lockPaymentRequestByID = `-- name: LockPaymentRequestByID :one
+SELECT id, merchant_id, amount, description, callback_url, status, paid_by_user_id, expires_at, paid_at, created_at, updated_at
+FROM payment_requests
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// Checkout (T2.4): mengunci baris invoice sampai transaction selesai. Lock pertama di jalur
+// invoice (payment_requests → wallets → merchants), jadi dua checkout untuk invoice yang sama
+// antre di sini, dan yang kedua membaca status yang sudah ditulis yang pertama.
+func (q *Queries) LockPaymentRequestByID(ctx context.Context, id uuid.UUID) (PaymentRequest, error) {
+	row := q.db.QueryRow(ctx, lockPaymentRequestByID, id)
+	var i PaymentRequest
+	err := row.Scan(
+		&i.ID,
+		&i.MerchantID,
+		&i.Amount,
+		&i.Description,
+		&i.CallbackURL,
+		&i.Status,
+		&i.PaidByUserID,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markPaymentRequestPaid = `-- name: MarkPaymentRequestPaid :one
+UPDATE payment_requests
+SET status = 'paid', paid_by_user_id = $1::uuid, paid_at = now(), updated_at = now()
+WHERE id = $2 AND status = 'pending'
+RETURNING id, merchant_id, amount, description, callback_url, status, paid_by_user_id, expires_at, paid_at, created_at, updated_at
+`
+
+type MarkPaymentRequestPaidParams struct {
+	PaidByUserID uuid.UUID
+	ID           uuid.UUID
+}
+
+// Hanya dipanggil setelah LockPaymentRequestByID di transaction yang sama. Syarat status pending
+// adalah penjaga kedua; tanpa baris yang berubah, pgx mengembalikan ErrNoRows. Cast ::uuid membuat
+// parameternya uuid.UUID (pembayar selalu ada), bukan *uuid.UUID dari kolom yang nullable.
+func (q *Queries) MarkPaymentRequestPaid(ctx context.Context, arg MarkPaymentRequestPaidParams) (PaymentRequest, error) {
+	row := q.db.QueryRow(ctx, markPaymentRequestPaid, arg.PaidByUserID, arg.ID)
+	var i PaymentRequest
+	err := row.Scan(
+		&i.ID,
+		&i.MerchantID,
+		&i.Amount,
+		&i.Description,
+		&i.CallbackURL,
+		&i.Status,
+		&i.PaidByUserID,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

@@ -91,6 +91,11 @@ func (f *fakePayments) GetPaymentRequestForCheckout(_ context.Context, id uuid.U
 	return f.found, f.foundErr
 }
 
+// Checkout belum dipakai usecase; diisi di T2.4b.
+func (f *fakePayments) Checkout(context.Context, domain.CheckoutRequest) (domain.Checkout, error) {
+	return domain.Checkout{}, errors.New("not implemented")
+}
+
 var (
 	merchantUserID = uuid.New()
 	merchantID     = uuid.New()

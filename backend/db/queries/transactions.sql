@@ -32,3 +32,17 @@ WHERE wallet_id = sqlc.arg('wallet_id')::uuid
   )
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('row_limit');
+
+-- name: CreatePaymentRequestTransaction :one
+-- Satu baris ledger yang terkait invoice (payment_* dan refund_*): milik wallet ATAU merchant
+-- (chk_exactly_one_owner), dengan payment_request_id terisi (chk_transactions_payment_request).
+INSERT INTO transactions (wallet_id, merchant_id, type, amount, balance_after, reference_id, payment_request_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING *;
+
+-- name: GetPaymentRequestTransaction :one
+-- Baris ledger satu jenis untuk satu invoice. Paling banyak satu, dijaga UNIQUE parsial
+-- uq_transactions_payment_request_type.
+SELECT *
+FROM transactions
+WHERE payment_request_id = @payment_request_id::uuid AND type = @type;

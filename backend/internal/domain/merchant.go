@@ -22,6 +22,18 @@ type Merchant struct {
 	UpdatedAt   time.Time
 }
 
+// Credit menambah saldo merchant sebesar amount (pembayaran invoice yang diterima). Aturannya sama
+// dengan Wallet.Credit: ErrInvalidAmount bila amount tidak lebih dari nol, ErrBalanceLimitExceeded
+// bila hasilnya melewati MaxMoney. Saldo tidak berubah bila ada error.
+func (m *Merchant) Credit(amount Money) error {
+	balance, err := addToBalance(m.Balance, amount)
+	if err != nil {
+		return err
+	}
+	m.Balance = balance
+	return nil
+}
+
 // MerchantCredentials adalah kredensial baru milik merchant.
 // APIKey hanya ditampilkan sekali ke merchant dan tidak pernah disimpan;
 // database hanya menyimpan hash, prefix, dan webhook secret yang terenkripsi.

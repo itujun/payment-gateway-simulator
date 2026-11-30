@@ -33,15 +33,25 @@ func (w *Wallet) Debit(amount Money) error {
 // Credit menambah saldo sebesar amount. Error: ErrInvalidAmount bila amount tidak lebih dari nol,
 // ErrBalanceLimitExceeded bila hasilnya melewati MaxMoney. Saldo tidak berubah bila ada error.
 func (w *Wallet) Credit(amount Money) error {
-	if amount <= 0 {
-		return ErrInvalidAmount
+	balance, err := addToBalance(w.Balance, amount)
+	if err != nil {
+		return err
 	}
-	// Ditulis sebagai pengurangan: Balance + amount sendiri bisa meluap sebelum sempat dibandingkan.
-	if w.Balance > MaxMoney-amount {
-		return ErrBalanceLimitExceeded
-	}
-	w.Balance += amount
+	w.Balance = balance
 	return nil
+}
+
+// addToBalance adalah aturan Credit yang dipakai bersama wallet dan merchant: amount harus lebih
+// dari nol, dan hasilnya tidak boleh melewati MaxMoney.
+func addToBalance(balance, amount Money) (Money, error) {
+	if amount <= 0 {
+		return balance, ErrInvalidAmount
+	}
+	// Ditulis sebagai pengurangan: balance + amount sendiri bisa meluap sebelum sempat dibandingkan.
+	if balance > MaxMoney-amount {
+		return balance, ErrBalanceLimitExceeded
+	}
+	return balance + amount, nil
 }
 
 // WalletRepository membaca dan mengubah wallet user.

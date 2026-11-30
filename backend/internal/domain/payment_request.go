@@ -63,6 +63,31 @@ type CheckoutInvoice struct {
 	MerchantName string
 }
 
+// CheckoutRequest adalah perintah membayar satu invoice dengan saldo wallet user.
+type CheckoutRequest struct {
+	PaymentRequestID uuid.UUID
+	// UserID selalu dari access token: user hanya bisa membayar dengan wallet-nya sendiri.
+	UserID uuid.UUID
+	// ReferenceID menandai satu niat bayar (dibuat dari Idempotency-Key) dan ditulis ke kedua baris
+	// ledger pembayaran.
+	ReferenceID uuid.UUID
+	// Now adalah waktu pembanding batas bayar (IsExpired), dari jam usecase yang sama dengan
+	// scanner auto-expire.
+	Now time.Time
+}
+
+// Checkout adalah pembayaran invoice yang sudah tercatat: saldo wallet sudah berkurang dan saldo
+// merchant sudah bertambah sebesar Invoice.Amount.
+type Checkout struct {
+	// Invoice berstatus paid, dengan PaidByUserID dan PaidAt terisi.
+	Invoice     PaymentRequest
+	ReferenceID uuid.UUID
+	WalletID    uuid.UUID
+	// BalanceAfter adalah saldo wallet pembayar setelah membayar. Saldo merchant tidak pernah
+	// dikembalikan ke pembayar.
+	BalanceAfter Money
+}
+
 // PaymentRequestDraft adalah isi invoice baru yang sudah divalidasi usecase. ID, status pending,
 // dan waktu dibuat diisi database.
 type PaymentRequestDraft struct {
@@ -88,4 +113,19 @@ type PaymentRequestRepository interface {
 	// adanya (status pending yang sudah lewat batas tidak diubah). ErrPaymentRequestNotFound bila
 	// tidak ada.
 	GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (CheckoutInvoice, error)
+
+	// Checkout membayar invoice req.PaymentRequestID dengan wallet milik req.UserID dalam satu
+	// transaction: saldo wallet berkurang, saldo merchant bertambah, dua baris ledger (payment_out
+	// dan payment_in) dicatat, dan invoice menjadi paid. Invoice yang sudah paid oleh user yang sama
+	// dikembalikan apa adanya tanpa memindahkan uang lagi, walau ReferenceID-nya berbeda.
+	// Error yang mungkin:
+	//   - ErrPaymentRequestNotFound: invoice tidak ada.
+	//   - ErrPaymentRequestAlreadyPaid: invoice sudah dibayar user lain, atau sudah di-refund.
+	//   - ErrPaymentRequestExpired: batas bayar sudah lewat pada req.Now.
+	//   - ErrWalletNotFound: akun tidak punya wallet.
+	//   - ErrUserInactive: akun pembayar sudah dinonaktifkan.
+	//   - ErrMerchantInactive: akun pemilik merchant sudah dinonaktifkan.
+	//   - ErrInsufficientBalance, ErrBalanceLimitExceeded: dari Debit dan Credit.
+	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk operasi lain.
+	Checkout(ctx context.Context, req CheckoutRequest) (Checkout, error)
 }

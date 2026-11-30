@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createMerchant = `-- name: CreateMerchant :one
@@ -116,6 +117,40 @@ func (q *Queries) GetMerchantByUserID(ctx context.Context, userID uuid.UUID) (Ge
 	return i, err
 }
 
+const lockMerchantByID = `-- name: LockMerchantByID :one
+SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
+FROM merchants AS m
+JOIN users AS u ON u.id = m.user_id
+WHERE m.id = $1
+FOR NO KEY UPDATE OF m
+`
+
+type LockMerchantByIDRow struct {
+	Merchant Merchant
+	IsActive bool
+}
+
+// Checkout (T2.4): mengunci baris merchant penerima pembayaran, lalu membaca status akun
+// pemiliknya. OF m: baris users cukup dibaca, sama dengan LockWalletByID.
+func (q *Queries) LockMerchantByID(ctx context.Context, id uuid.UUID) (LockMerchantByIDRow, error) {
+	row := q.db.QueryRow(ctx, lockMerchantByID, id)
+	var i LockMerchantByIDRow
+	err := row.Scan(
+		&i.Merchant.ID,
+		&i.Merchant.UserID,
+		&i.Merchant.BusinessName,
+		&i.Merchant.APIKeyHash,
+		&i.Merchant.APIKeyPrefix,
+		&i.Merchant.WebhookSecretEncrypted,
+		&i.Merchant.CallbackURL,
+		&i.Merchant.Balance,
+		&i.Merchant.CreatedAt,
+		&i.Merchant.UpdatedAt,
+		&i.IsActive,
+	)
+	return i, err
+}
+
 const lockMerchantByUserID = `-- name: LockMerchantByUserID :one
 SELECT m.id, m.user_id, m.business_name, m.api_key_hash, m.api_key_prefix, m.webhook_secret_encrypted, m.callback_url, m.balance, m.created_at, m.updated_at, u.is_active
 FROM merchants AS m
@@ -166,5 +201,23 @@ type UpdateMerchantAPIKeyParams struct {
 // updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
 func (q *Queries) UpdateMerchantAPIKey(ctx context.Context, arg UpdateMerchantAPIKeyParams) error {
 	_, err := q.db.Exec(ctx, updateMerchantAPIKey, arg.ID, arg.APIKeyHash, arg.APIKeyPrefix)
+	return err
+}
+
+const updateMerchantBalance = `-- name: UpdateMerchantBalance :exec
+UPDATE merchants
+SET balance = $2, updated_at = now()
+WHERE id = $1
+`
+
+type UpdateMerchantBalanceParams struct {
+	ID      uuid.UUID
+	Balance pgtype.Numeric
+}
+
+// Hanya dipanggil setelah LockMerchantByID di transaction yang sama.
+// updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+func (q *Queries) UpdateMerchantBalance(ctx context.Context, arg UpdateMerchantBalanceParams) error {
+	_, err := q.db.Exec(ctx, updateMerchantBalance, arg.ID, arg.Balance)
 	return err
 }

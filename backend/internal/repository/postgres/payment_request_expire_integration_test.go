@@ -222,7 +222,8 @@ func newInvoice(t *testing.T, repo *postgres.PaymentRequestRepository, merchantI
 	return invoice
 }
 
-// markPaid menandai invoice paid oleh pemilik wallet lewat SQL langsung (checkout belum ada).
+// markPaid menandai invoice paid oleh pemilik wallet lewat SQL langsung, tanpa memindahkan saldo:
+// cukup untuk test yang hanya butuh status paid (scanner, halaman bayar).
 func markPaid(t *testing.T, pool *pgxpool.Pool, invoiceID, walletID uuid.UUID) {
 	t.Helper()
 	_, err := pool.Exec(t.Context(), `

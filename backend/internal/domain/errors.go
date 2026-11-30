@@ -20,6 +20,17 @@ var ErrMerchantNotFound = errors.New("merchant not found")
 // ErrPaymentRequestNotFound berarti tidak ada payment request (invoice) dengan ID tersebut.
 var ErrPaymentRequestNotFound = errors.New("payment request not found")
 
+// ErrPaymentRequestAlreadyPaid berarti invoice sudah dibayar (atau sudah di-refund) oleh user
+// lain, jadi tidak bisa dibayar lagi.
+var ErrPaymentRequestAlreadyPaid = errors.New("payment request already paid")
+
+// ErrPaymentRequestExpired berarti batas bayar invoice sudah lewat (lihat PaymentRequest.IsExpired).
+var ErrPaymentRequestExpired = errors.New("payment request expired")
+
+// ErrMerchantInactive berarti akun pemilik merchant sudah dinonaktifkan, jadi merchant itu tidak
+// bisa menerima pembayaran.
+var ErrMerchantInactive = errors.New("merchant inactive")
+
 // ErrInvalidMoney berarti teks bukan nominal rupiah yang sah (lihat ParseMoney).
 var ErrInvalidMoney = errors.New("invalid money format")
 

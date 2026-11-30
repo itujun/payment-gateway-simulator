@@ -13,6 +13,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createPaymentRequestTransaction = `-- name: CreatePaymentRequestTransaction :one
+INSERT INTO transactions (wallet_id, merchant_id, type, amount, balance_after, reference_id, payment_request_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
+`
+
+type CreatePaymentRequestTransactionParams struct {
+	WalletID         *uuid.UUID
+	MerchantID       *uuid.UUID
+	Type             string
+	Amount           pgtype.Numeric
+	BalanceAfter     pgtype.Numeric
+	ReferenceID      uuid.UUID
+	PaymentRequestID *uuid.UUID
+}
+
+// Satu baris ledger yang terkait invoice (payment_* dan refund_*): milik wallet ATAU merchant
+// (chk_exactly_one_owner), dengan payment_request_id terisi (chk_transactions_payment_request).
+func (q *Queries) CreatePaymentRequestTransaction(ctx context.Context, arg CreatePaymentRequestTransactionParams) (Transaction, error) {
+	row := q.db.QueryRow(ctx, createPaymentRequestTransaction,
+		arg.WalletID,
+		arg.MerchantID,
+		arg.Type,
+		arg.Amount,
+		arg.BalanceAfter,
+		arg.ReferenceID,
+		arg.PaymentRequestID,
+	)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.MerchantID,
+		&i.Type,
+		&i.Amount,
+		&i.BalanceAfter,
+		&i.ReferenceID,
+		&i.CreatedAt,
+		&i.PaymentRequestID,
+	)
+	return i, err
+}
+
 const createWalletTransaction = `-- name: CreateWalletTransaction :one
 INSERT INTO transactions (wallet_id, type, amount, balance_after, reference_id)
 VALUES ($1, $2, $3, $4, $5)
@@ -36,6 +79,36 @@ func (q *Queries) CreateWalletTransaction(ctx context.Context, arg CreateWalletT
 		arg.BalanceAfter,
 		arg.ReferenceID,
 	)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.MerchantID,
+		&i.Type,
+		&i.Amount,
+		&i.BalanceAfter,
+		&i.ReferenceID,
+		&i.CreatedAt,
+		&i.PaymentRequestID,
+	)
+	return i, err
+}
+
+const getPaymentRequestTransaction = `-- name: GetPaymentRequestTransaction :one
+SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
+FROM transactions
+WHERE payment_request_id = $1::uuid AND type = $2
+`
+
+type GetPaymentRequestTransactionParams struct {
+	PaymentRequestID uuid.UUID
+	Type             string
+}
+
+// Baris ledger satu jenis untuk satu invoice. Paling banyak satu, dijaga UNIQUE parsial
+// uq_transactions_payment_request_type.
+func (q *Queries) GetPaymentRequestTransaction(ctx context.Context, arg GetPaymentRequestTransactionParams) (Transaction, error) {
+	row := q.db.QueryRow(ctx, getPaymentRequestTransaction, arg.PaymentRequestID, arg.Type)
 	var i Transaction
 	err := row.Scan(
 		&i.ID,
