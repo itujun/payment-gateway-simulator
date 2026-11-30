@@ -63,10 +63,10 @@
 | T2.2 | Endpoint create payment request (merchant, dengan TTL configurable) | M |
 | T2.3 | Job/scheduler auto-expire invoice yang lewat TTL | M |
 | T2.14 | Endpoint detail invoice untuk halaman checkout | S |
-| T2.4 | Endpoint checkout — bayar invoice pakai saldo wallet (atomik: debit user, credit balance merchant, tulis outbox) | L |
+| T2.4 | Endpoint checkout — bayar invoice pakai saldo wallet (atomik: debit user, credit balance merchant; baris outbox `webhook_logs` ditambahkan ke transaction yang sama di T2.7) | L |
 | T2.6 | Implementasi HMAC-SHA256 signing dengan secret per merchant (terenkripsi di DB) | S |
 | T2.15 | Perlindungan SSRF untuk `callback_url` (validasi input + guard saat dial) | M |
-| T2.7 | Worker pool + outbox scanner untuk pengiriman webhook asinkron | L |
+| T2.7 | Worker pool + outbox scanner untuk pengiriman webhook asinkron (termasuk migration `webhook_logs` dan INSERT outbox di transaction checkout T2.4) | L |
 | T2.8 | Retry + exponential backoff webhook gagal, catat status di `WebhookLog` | M |
 | T2.9 | Domain model `Refund` | S |
 | T2.10 | Endpoint create refund (merchant-initiated, validasi status "paid") | M |
