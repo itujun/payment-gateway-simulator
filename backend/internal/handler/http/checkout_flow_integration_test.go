@@ -35,10 +35,9 @@ func TestCheckoutPageFlow(t *testing.T) {
 	toko := flow.merchant("toko@example.com")
 	created := decode[flowPayment](t, flow.sendPayment(paymentAPIPath, toko.apiKey, "order-1",
 		`{"amount":"25000.50","description":"Kopi susu 2 gelas","callback_url":"https://toko.example/webhook","expires_in":900}`))
-	flow.register("budi@example.com")
-	budi := flow.login("budi@example.com")
-	flow.register("sari@example.com")
-	sari := flow.login("sari@example.com")
+	budi := flow.party("budi@example.com")
+	sari := flow.party("sari@example.com")
+	flow.setBalance(budi, "50000.00")
 
 	// 1. Budi membuka tautan dari TokoKopi: data invoice tanpa detail integrasi merchant.
 	rec := flow.checkoutPage(budi.access, created.PaymentID)
@@ -55,14 +54,9 @@ func TestCheckoutPageFlow(t *testing.T) {
 		t.Errorf("1. page = %+v, want TokoKopi's pending invoice of 25000.50", page)
 	}
 
-	// 2. Invoice dibayar Budi (lewat SQL: checkout baru ada di T2.4). Budi melihat paid_by_me,
-	//    Sari melihat invoice yang sama sudah dibayar orang lain.
-	_, err := flow.pool.Exec(t.Context(), `
-		UPDATE payment_requests SET status = 'paid', paid_at = now(), paid_by_user_id = $2
-		WHERE id = $1`, created.PaymentID, budi.user.ID)
-	if err != nil {
-		t.Fatalf("mark invoice paid: %v", err)
-	}
+	// 2. Budi membayar lewat POST /payments/:id/pay. Budi melihat paid_by_me, Sari melihat
+	//    invoice yang sama sudah dibayar orang lain.
+	flow.expect(flow.pay(budi, created.PaymentID, "budi-1"), http.StatusCreated, "2. pay")
 	mine := decode[flowCheckout](t, flow.checkoutPage(budi.access, created.PaymentID))
 	if mine.Status != "paid" || !mine.PaidByMe || mine.PaidAt == nil || !strings.HasSuffix(*mine.PaidAt, "Z") {
 		t.Errorf("2. budi's page = %+v, want paid by me with a UTC paid_at", mine)
@@ -81,14 +75,7 @@ func TestCheckoutPageFlow_ExpiredBeforeScanner(t *testing.T) {
 		`{"amount":"10000","callback_url":"https://toko.example/webhook","expires_in":300}`))
 	flow.register("budi@example.com")
 	budi := flow.login("budi@example.com")
-
-	_, err := flow.pool.Exec(t.Context(), `
-		UPDATE payment_requests
-		SET created_at = now() - interval '1 hour', expires_at = now() - interval '1 second'
-		WHERE id = $1`, created.PaymentID)
-	if err != nil {
-		t.Fatalf("move invoice into the past: %v", err)
-	}
+	flow.moveIntoPast(created.PaymentID)
 
 	page := decode[flowCheckout](t, flow.checkoutPage(budi.access, created.PaymentID))
 	if page.Status != "expired" {
