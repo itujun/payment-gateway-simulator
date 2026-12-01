@@ -153,6 +153,8 @@ The API reads its configuration from environment variables and refuses to start 
 | `WEBHOOK_TIMEOUT` | Optional, default `10s`. Time limit for one webhook attempt to a merchant (connect to response body), from `1s` to `30s`. A merchant that is slower is recorded as failed and retried. A claimed event is hidden from other workers for this value plus 15 seconds |
 | `WEBHOOK_WORKERS` | Optional, default `5`. Webhooks sent at the same time, and events taken per round, from `1` to `50` |
 | `WEBHOOK_POLL_INTERVAL` | Optional, default `5s`. How often the webhook worker looks for due events, from `1s` to `1m`. A successful payment wakes the worker right away, so this mostly paces retries |
+| `WEBHOOK_MAX_ATTEMPTS` | Optional, default `5`. Delivery attempts before a webhook gives up as `failed`, from `1` to `20` |
+| `WEBHOOK_RETRY_BASE` | Optional, default `30s`. Wait after the first failed attempt, from `1s` to `1h`; it doubles after each failure and is shifted randomly by up to ±20% (default: about 30s, 1m, 2m, 4m). Use `2s` for a quick retry demo |
 
 ## Troubleshooting
 

@@ -54,6 +54,14 @@ const (
 	// lewat Wake; interval menjaga retry yang jatuh tempo dan event dari server lain.
 	defaultWebhookPollInterval = 5 * time.Second
 	maxWebhookPollInterval     = time.Minute
+	// Retry: percobaan ke-n yang gagal dicoba lagi setelah RETRY_BASE·2^(n-1) (±20% jitter),
+	// percobaan ke-MAX_ATTEMPTS yang gagal menjadi failed. Bawaan 5 percobaan (PRD US3.3): jeda
+	// 30 dtk, 1 mnt, 2 mnt, 4 mnt. Kedua batas atas membuat jeda terpanjang (1 jam·2^18) tetap
+	// muat di time.Duration.
+	defaultWebhookMaxAttempts = 5
+	maxWebhookMaxAttempts     = 20
+	defaultWebhookRetryBase   = 30 * time.Second
+	maxWebhookRetryBase       = time.Hour
 	// webhookLeaseMargin ditambahkan ke timeout untuk lease: cukup untuk menyimpan hasil (5 detik
 	// di usecase webhook) dan selisih jam, supaya worker yang hidup selalu selesai sebelum
 	// event-nya bisa diklaim worker lain.
@@ -107,6 +115,10 @@ type Webhook struct {
 	Workers int
 	// PollInterval adalah jarak antar putaran worker.
 	PollInterval time.Duration
+	// MaxAttempts adalah jumlah percobaan sebelum event menjadi failed.
+	MaxAttempts int
+	// RetryBase adalah jeda setelah percobaan pertama gagal; berlipat dua setiap kegagalan.
+	RetryBase time.Duration
 }
 
 // Lease adalah lama event yang diklaim tidak boleh diklaim worker lain. Selalu lebih panjang
@@ -224,7 +236,8 @@ func parsePort(raw string) (int, error) {
 // parseWebhook membaca pengaturan webhook. WEBHOOK_ALLOW_PRIVATE_TARGETS=true di production
 // ditolak (bukan sekadar peringatan): tanpa perlindungan SSRF, merchant bisa membuat server
 // PayWaySim mengirim request ke metadata cloud atau PostgreSQL/Redis di jaringan yang sama.
-// WEBHOOK_TIMEOUT, WEBHOOK_WORKERS, dan WEBHOOK_POLL_INTERVAL opsional dengan nilai bawaan.
+// WEBHOOK_TIMEOUT, WEBHOOK_WORKERS, WEBHOOK_POLL_INTERVAL, WEBHOOK_MAX_ATTEMPTS, dan
+// WEBHOOK_RETRY_BASE opsional dengan nilai bawaan.
 func parseWebhook(env string) (Webhook, error) {
 	allowPrivate, err := parseFlag("WEBHOOK_ALLOW_PRIVATE_TARGETS")
 	if err != nil {
@@ -238,6 +251,8 @@ func parseWebhook(env string) (Webhook, error) {
 		Timeout:             defaultWebhookTimeout,
 		Workers:             defaultWebhookWorkers,
 		PollInterval:        defaultWebhookPollInterval,
+		MaxAttempts:         defaultWebhookMaxAttempts,
+		RetryBase:           defaultWebhookRetryBase,
 	}
 	var errs []error
 	if raw := os.Getenv("WEBHOOK_TIMEOUT"); raw != "" {
@@ -260,6 +275,20 @@ func parseWebhook(env string) (Webhook, error) {
 			errs = append(errs, fmt.Errorf("WEBHOOK_POLL_INTERVAL must be a duration from 1s to %s (e.g. 5s), got %q", maxWebhookPollInterval, raw))
 		}
 		w.PollInterval = d
+	}
+	if raw := os.Getenv("WEBHOOK_MAX_ATTEMPTS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxWebhookMaxAttempts {
+			errs = append(errs, fmt.Errorf("WEBHOOK_MAX_ATTEMPTS must be a number from 1 to %d, got %q", maxWebhookMaxAttempts, raw))
+		}
+		w.MaxAttempts = n
+	}
+	if raw := os.Getenv("WEBHOOK_RETRY_BASE"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < time.Second || d > maxWebhookRetryBase {
+			errs = append(errs, fmt.Errorf("WEBHOOK_RETRY_BASE must be a duration from 1s to %s (e.g. 30s), got %q", maxWebhookRetryBase, raw))
+		}
+		w.RetryBase = d
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Webhook{}, err

@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 }
 
 // Dari pembayaran sampai server merchant: Budi membayar invoice TokoKopi, percobaan pertama
-// dijawab 500 lalu dicoba lagi setelah RetryDelay, percobaan kedua dijawab 200. Semua bagian asli
+// dijawab 500 lalu dicoba lagi setelah RetryBase, percobaan kedua dijawab 200. Semua bagian asli
 // (PostgreSQL, enkripsi secret, tanda tangan, HTTP) kecuali jam dan server merchant.
 func TestDeliverDue_EndToEnd(t *testing.T) {
 	pool := testdb.New(t)
@@ -80,9 +80,10 @@ func TestDeliverDue_EndToEnd(t *testing.T) {
 	// Sender asli; AllowPrivate karena server tiruan ada di 127.0.0.1.
 	svc := NewService(postgres.NewWebhookRepository(pool),
 		webhookhttp.New(webhookhttp.Config{Timeout: 2 * time.Second, AllowPrivate: true}),
-		issuer, Config{Lease: 30 * time.Second, RetryDelay: time.Minute})
+		issuer, Config{Lease: 30 * time.Second, MaxAttempts: 5, RetryBase: time.Minute})
 	now := time.Now()
 	svc.now = func() time.Time { return now }
+	svc.random = func() float64 { return 0.5 } // jitter netral: jeda pertama tepat satu menit
 
 	// Putaran 1: merchant menjawab 500, event dijadwalkan ulang satu menit lagi.
 	if n, err := svc.DeliverDue(ctx, 10, 2); n != 1 || err != nil {

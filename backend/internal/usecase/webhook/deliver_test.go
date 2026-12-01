@@ -20,9 +20,10 @@ import (
 var testNow = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 const (
-	testSecret = "whsec_test"
-	testLease  = 20 * time.Second
-	testDelay  = time.Minute
+	testSecret      = "whsec_test"
+	testLease       = 20 * time.Second
+	testMaxAttempts = 5
+	testRetryBase   = time.Minute
 )
 
 func TestDeliverDue_SendsSignedEnvelope(t *testing.T) {
@@ -59,11 +60,12 @@ func TestDeliverDue_SendsSignedEnvelope(t *testing.T) {
 }
 
 // Jawaban merchant → hasil yang disimpan. Hanya 2xx yang terkirim; tujuan yang diblokir gagal
-// permanen; selain itu dicoba lagi setelah RetryDelay.
+// permanen; selain itu dicoba lagi dengan backoff. Percobaan ke-3 gagal: jeda RetryBase·2² = 4 menit
+// (jitter netral di test).
 func TestDeliverDue_Outcomes(t *testing.T) {
 	blocked := fmt.Errorf("send webhook to toko.example: %w: address blocked", domain.ErrWebhookTargetInvalid)
 	timeout := errors.New("send webhook to toko.example: context deadline exceeded")
-	retry := new(testNow.Add(testDelay))
+	retry := new(testNow.Add(4 * time.Minute))
 	tests := []struct {
 		name   string
 		status int
@@ -91,6 +93,71 @@ func TestDeliverDue_Outcomes(t *testing.T) {
 			want.ID, want.AttemptCount = event.ID, 3
 			assertSaved(t, repo, want)
 		})
+	}
+}
+
+// Percobaan ke-MaxAttempts yang gagal menyerah: failed, tanpa jadwal, alasan terakhir tetap dicatat.
+// Event yang diklaim lagi setelah melewati batas (worker mati di percobaan terakhir) juga failed.
+func TestDeliverDue_LastAttemptFails(t *testing.T) {
+	timeout := errors.New("send webhook to toko.example: context deadline exceeded")
+	tests := []struct {
+		name    string
+		attempt int
+		status  int
+		err     error
+		want    domain.WebhookAttemptResult // tanpa ID dan AttemptCount
+	}{
+		{"500 on the last attempt", testMaxAttempts, 500, nil, domain.WebhookAttemptResult{Status: domain.WebhookFailed, ResponseStatusCode: new(500), LastError: new("merchant answered HTTP 500")}},
+		{"timeout on the last attempt", testMaxAttempts, 0, timeout, domain.WebhookAttemptResult{Status: domain.WebhookFailed, LastError: new(timeout.Error())}},
+		{"past the last attempt", testMaxAttempts + 1, 503, nil, domain.WebhookAttemptResult{Status: domain.WebhookFailed, ResponseStatusCode: new(503), LastError: new("merchant answered HTTP 503")}},
+		{"200 on the last attempt still delivers", testMaxAttempts, 200, nil, domain.WebhookAttemptResult{Status: domain.WebhookDelivered, DeliveredAt: new(testNow), ResponseStatusCode: new(200)}},
+		{"one before the last retries", testMaxAttempts - 1, 500, nil, domain.WebhookAttemptResult{Status: domain.WebhookRetrying, NextRetryAt: new(testNow.Add(8 * time.Minute)), ResponseStatusCode: new(500), LastError: new("merchant answered HTTP 500")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event := newEvent(tt.attempt)
+			svc, repo, sender := newTestService(event)
+			sender.reply = func(string) (int, error) { return tt.status, tt.err }
+
+			if _, err := svc.DeliverDue(t.Context(), 10, 1); err != nil {
+				t.Fatalf("DeliverDue: %v", err)
+			}
+			want := tt.want
+			want.ID, want.AttemptCount = event.ID, tt.attempt
+			assertSaved(t, repo, want)
+		})
+	}
+}
+
+// Jeda berlipat dua setiap percobaan, lalu digeser jitter paling jauh ±20%.
+func TestRetryDelay(t *testing.T) {
+	tests := []struct {
+		attempt int
+		random  float64
+		want    time.Duration
+	}{
+		{1, 0.5, time.Minute},
+		{2, 0.5, 2 * time.Minute},
+		{3, 0.5, 4 * time.Minute},
+		{4, 0.5, 8 * time.Minute},
+		{1, 0, 48 * time.Second},    // jitter terendah: 0,8 × 1 menit
+		{1, 0.75, 66 * time.Second}, // 1,1 × 1 menit
+		{4, 0, 384 * time.Second},   // 0,8 × 8 menit
+	}
+	for _, tt := range tests {
+		svc, _, _ := newTestService()
+		svc.random = func() float64 { return tt.random }
+		if got := svc.retryDelay(tt.attempt); got != tt.want {
+			t.Errorf("retryDelay(%d) with random %v = %s, want %s", tt.attempt, tt.random, got, tt.want)
+		}
+	}
+
+	// Jitter sungguhan (rand.Float64) selalu di dalam ±20%.
+	svc := NewService(&fakeWebhooks{}, &fakeSender{}, fakeSecrets{}, Config{Lease: testLease, MaxAttempts: testMaxAttempts, RetryBase: testRetryBase})
+	for range 1000 {
+		if got := svc.retryDelay(2); got < 96*time.Second || got > 144*time.Second {
+			t.Fatalf("retryDelay(2) = %s, want 1m36s to 2m24s", got)
+		}
 	}
 }
 
@@ -239,7 +306,10 @@ func TestTruncate(t *testing.T) {
 }
 
 func TestNewService_PanicsOnInvalidConfig(t *testing.T) {
-	for _, cfg := range []Config{{Lease: 0, RetryDelay: time.Minute}, {Lease: time.Minute, RetryDelay: 0}} {
+	valid := Config{Lease: testLease, MaxAttempts: testMaxAttempts, RetryBase: testRetryBase}
+	noLease, noAttempts, noBase := valid, valid, valid
+	noLease.Lease, noAttempts.MaxAttempts, noBase.RetryBase = 0, 0, 0
+	for _, cfg := range []Config{noLease, noAttempts, noBase} {
 		func() {
 			defer func() {
 				if recover() == nil {
@@ -269,8 +339,10 @@ func newEvent(attempt int) domain.ClaimedWebhook {
 func newTestService(events ...domain.ClaimedWebhook) (*Service, *fakeWebhooks, *fakeSender) {
 	repo := &fakeWebhooks{claim: events}
 	sender := &fakeSender{}
-	svc := NewService(repo, sender, fakeSecrets{"v1:toko": testSecret}, Config{Lease: testLease, RetryDelay: testDelay})
+	svc := NewService(repo, sender, fakeSecrets{"v1:toko": testSecret},
+		Config{Lease: testLease, MaxAttempts: testMaxAttempts, RetryBase: testRetryBase})
 	svc.now = func() time.Time { return testNow }
+	svc.random = func() float64 { return 0.5 } // jitter netral: jeda tepat RetryBase·2^(n-1)
 	return svc, repo, sender
 }
 

@@ -44,10 +44,6 @@ const (
 	writeTimeout      = 30 * time.Second
 	idleTimeout       = 60 * time.Second
 	shutdownTimeout   = 15 * time.Second
-
-	// webhookRetryDelay adalah jeda tetap sebelum webhook yang gagal dicoba lagi. T2.8 menggantinya
-	// dengan exponential backoff dan batas percobaan.
-	webhookRetryDelay = 30 * time.Second
 )
 
 func main() {
@@ -133,7 +129,11 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 			AllowPrivate: cfg.Webhook.AllowPrivateTargets,
 		}),
 		issuer,
-		webhook.Config{Lease: cfg.Webhook.Lease(), RetryDelay: webhookRetryDelay},
+		webhook.Config{
+			Lease:       cfg.Webhook.Lease(),
+			MaxAttempts: cfg.Webhook.MaxAttempts,
+			RetryBase:   cfg.Webhook.RetryBase,
+		},
 	)
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{

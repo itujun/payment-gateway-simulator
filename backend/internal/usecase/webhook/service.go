@@ -4,6 +4,7 @@ package webhook
 
 import (
 	"context"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -29,8 +30,11 @@ type Config struct {
 	// Lease adalah lama event yang diklaim tidak jatuh tempo lagi. Wajib lebih panjang dari batas
 	// waktu Sender (dicek config, T2.7d), supaya event hanya diklaim ulang bila worker mati.
 	Lease time.Duration
-	// RetryDelay adalah jeda sebelum percobaan berikutnya setelah gagal. Tetap sampai backoff T2.8.
-	RetryDelay time.Duration
+	// MaxAttempts adalah jumlah percobaan sebelum event menyerah menjadi failed.
+	MaxAttempts int
+	// RetryBase adalah jeda setelah percobaan pertama gagal; setiap kegagalan berikutnya
+	// menggandakannya (exponential backoff). Config membatasinya, jadi jeda tidak bisa overflow.
+	RetryBase time.Duration
 }
 
 // Service mengirim webhook dari outbox.
@@ -41,13 +45,19 @@ type Service struct {
 	cfg      Config
 	// now adalah jam Service; test menggantinya supaya waktu bisa ditentukan.
 	now func() time.Time
+	// random menghasilkan angka acak 0 sampai <1 untuk jitter; test menggantinya dengan angka tetap.
+	random func() float64
 }
 
-// NewService membuat Service. Di production, webhooks diisi *postgres.WebhookRepository. Lease
-// atau RetryDelay yang tidak positif berarti salah rakit, jadi panic saat server dirakit.
+// NewService membuat Service. Di production, webhooks diisi *postgres.WebhookRepository. Lease,
+// MaxAttempts, atau RetryBase yang tidak positif berarti salah rakit, jadi panic saat server dirakit.
 func NewService(webhooks domain.WebhookRepository, sender Sender, secrets SecretOpener, cfg Config) *Service {
-	if cfg.Lease <= 0 || cfg.RetryDelay <= 0 {
-		panic("webhook: Lease and RetryDelay must be positive")
+	if cfg.Lease <= 0 || cfg.MaxAttempts < 1 || cfg.RetryBase <= 0 {
+		panic("webhook: Lease, MaxAttempts, and RetryBase must be positive")
 	}
-	return &Service{webhooks: webhooks, sender: sender, secrets: secrets, cfg: cfg, now: time.Now}
+	return &Service{
+		webhooks: webhooks, sender: sender, secrets: secrets, cfg: cfg,
+		now:    time.Now,
+		random: rand.Float64, // jitter jadwal, bukan keamanan: tidak perlu crypto/rand
+	}
 }

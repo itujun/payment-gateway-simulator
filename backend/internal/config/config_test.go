@@ -494,16 +494,19 @@ func TestLoadPaymentExpiry(t *testing.T) {
 }
 
 func TestLoadWebhookDelivery(t *testing.T) {
-	defaults := Webhook{Timeout: 10 * time.Second, Workers: 5, PollInterval: 5 * time.Second}
+	defaults := Webhook{Timeout: 10 * time.Second, Workers: 5, PollInterval: 5 * time.Second, MaxAttempts: 5, RetryBase: 30 * time.Second}
 	tests := []struct {
-		name, timeout, workers, interval string
-		want                             Webhook
-		wantErr                          bool
+		name, timeout, workers, interval, attempts, base string
+		want                                             Webhook
+		wantErr                                          bool
 	}{
 		{name: "defaults", want: defaults},
-		{name: "explicit values", timeout: "3s", workers: "2", interval: "1m", want: Webhook{Timeout: 3 * time.Second, Workers: 2, PollInterval: time.Minute}},
-		{name: "smallest values", timeout: "1s", workers: "1", interval: "1s", want: Webhook{Timeout: time.Second, Workers: 1, PollInterval: time.Second}},
-		{name: "largest values", timeout: "30s", workers: "50", interval: "60s", want: Webhook{Timeout: 30 * time.Second, Workers: 50, PollInterval: time.Minute}},
+		{name: "explicit values", timeout: "3s", workers: "2", interval: "1m", attempts: "3", base: "2s",
+			want: Webhook{Timeout: 3 * time.Second, Workers: 2, PollInterval: time.Minute, MaxAttempts: 3, RetryBase: 2 * time.Second}},
+		{name: "smallest values", timeout: "1s", workers: "1", interval: "1s", attempts: "1", base: "1s",
+			want: Webhook{Timeout: time.Second, Workers: 1, PollInterval: time.Second, MaxAttempts: 1, RetryBase: time.Second}},
+		{name: "largest values", timeout: "30s", workers: "50", interval: "60s", attempts: "20", base: "60m",
+			want: Webhook{Timeout: 30 * time.Second, Workers: 50, PollInterval: time.Minute, MaxAttempts: 20, RetryBase: time.Hour}},
 		{name: "timeout too short", timeout: "500ms", wantErr: true},
 		{name: "timeout too long", timeout: "31s", wantErr: true},
 		{name: "timeout without unit", timeout: "10", wantErr: true},
@@ -512,6 +515,12 @@ func TestLoadWebhookDelivery(t *testing.T) {
 		{name: "workers not a number", workers: "five", wantErr: true},
 		{name: "interval too short", interval: "999ms", wantErr: true},
 		{name: "interval too long", interval: "61s", wantErr: true},
+		{name: "zero attempts", attempts: "0", wantErr: true},
+		{name: "too many attempts", attempts: "21", wantErr: true},
+		{name: "attempts not a number", attempts: "five", wantErr: true},
+		{name: "retry base too short", base: "999ms", wantErr: true},
+		{name: "retry base too long", base: "61m", wantErr: true},
+		{name: "retry base without unit", base: "30", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -522,6 +531,8 @@ func TestLoadWebhookDelivery(t *testing.T) {
 			t.Setenv("WEBHOOK_TIMEOUT", tt.timeout)
 			t.Setenv("WEBHOOK_WORKERS", tt.workers)
 			t.Setenv("WEBHOOK_POLL_INTERVAL", tt.interval)
+			t.Setenv("WEBHOOK_MAX_ATTEMPTS", tt.attempts)
+			t.Setenv("WEBHOOK_RETRY_BASE", tt.base)
 
 			cfg, err := Load()
 

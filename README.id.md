@@ -153,6 +153,8 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `WEBHOOK_TIMEOUT` | Opsional, bawaan `10s`. Batas waktu satu percobaan webhook ke merchant (koneksi sampai body response), dari `1s` sampai `30s`. Merchant yang lebih lambat dicatat gagal lalu dicoba lagi. Event yang sedang diklaim tersembunyi dari worker lain selama nilai ini ditambah 15 detik |
 | `WEBHOOK_WORKERS` | Opsional, bawaan `5`. Jumlah webhook yang dikirim bersamaan, sekaligus jumlah event per putaran, dari `1` sampai `50` |
 | `WEBHOOK_POLL_INTERVAL` | Opsional, bawaan `5s`. Seberapa sering worker webhook mencari event yang jatuh tempo, dari `1s` sampai `1m`. Pembayaran yang berhasil langsung membangunkan worker, jadi nilai ini terutama mengatur retry |
+| `WEBHOOK_MAX_ATTEMPTS` | Opsional, bawaan `5`. Jumlah percobaan kirim sebelum webhook menyerah menjadi `failed`, dari `1` sampai `20` |
+| `WEBHOOK_RETRY_BASE` | Opsional, bawaan `30s`. Jeda setelah percobaan pertama gagal, dari `1s` sampai `1h`; berlipat dua setiap kegagalan dan digeser acak paling jauh ±20% (bawaan: sekitar 30 dtk, 1 mnt, 2 mnt, 4 mnt). Isi `2s` untuk demo retry yang cepat |
 
 ## Troubleshooting
 
