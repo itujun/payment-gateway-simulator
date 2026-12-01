@@ -55,6 +55,7 @@ backend/
 │   ├── password/              # hash & verifikasi password Argon2id (format PHC)
 │   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
 │   ├── idempotency/           # catatan Idempotency-Key di Redis (skrip Lua), request hash, reference_id UUIDv5
+│   ├── webhooksig/            # tanda tangan webhook ke merchant: PayWaySim-Signature (HMAC-SHA256 + timestamp)
 │   ├── testdb/                # PostgreSQL asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── testredis/             # Redis asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
@@ -121,6 +122,8 @@ sequenceDiagram
         Note over W: diambil ulang oleh retry scanner (Bagian 5)
     end
 ```
+
+Tanda tangan webhook (T2.6, package `webhooksig`, pola Stripe): header `PayWaySim-Signature: t=<unix detik>,v1=<hex HMAC-SHA256(secret, "<t>." + body)>`. Secret = webhook secret merchant (`whsec_...`), dibuka dari `merchants.webhook_secret_encrypted` lewat `credential.Issuer.DecryptWebhookSecret` tepat sebelum dikirim. Body ditandatangani persis seperti byte yang dikirim. Merchant memverifikasi dengan menghitung ulang HMAC dari body mentah, membandingkan constant-time, lalu menolak `t` yang berselisih lebih dari 5 menit dari jamnya (anti-replay). Boleh ada beberapa `v1` (cadangan rotasi secret) dan key lain diabaikan.
 
 Poin penting: API merespons ke user **segera setelah pembayaran tercatat**, tanpa menunggu webhook terkirim ke merchant — pengiriman webhook terjadi asinkron lewat worker pool supaya endpoint merchant yang lambat/down tidak pernah memperlambat respons ke pengguna.
 
