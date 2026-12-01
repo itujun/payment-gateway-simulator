@@ -56,6 +56,7 @@ backend/
 │   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
 │   ├── idempotency/           # catatan Idempotency-Key di Redis (skrip Lua), request hash, reference_id UUIDv5
 │   ├── webhooksig/            # tanda tangan webhook ke merchant: PayWaySim-Signature (HMAC-SHA256 + timestamp)
+│   ├── webhookevent/          # isi webhook ke merchant (kontrak JSON): data per jenis event + amplop
 │   ├── netguard/              # alamat yang tidak boleh dituju webhook (SSRF): BlockedAddr, BlockedHost
 │   ├── testdb/                # PostgreSQL asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── testredis/             # Redis asli untuk integration test (testcontainers-go, build tag integration)
@@ -125,6 +126,8 @@ sequenceDiagram
         Note over W: diambil ulang oleh retry scanner (Bagian 5)
     end
 ```
+
+Isi webhook (T2.7, package `webhookevent`): `webhook_logs.payload` hanya menyimpan bagian `data` event, ditulis repository `Checkout` di transaction pembayaran (`payment.succeeded`: `payment_id`, `merchant_id`, `amount` teks, `currency`, `status`, `description`, `paid_at` UTC). Amplop `{ "id", "type", "created_at", "data" }` disusun worker saat mengirim dari kolom baris yang sama, jadi `id` = `webhook_logs.id` dari `uuidv7()`.
 
 Tanda tangan webhook (T2.6, package `webhooksig`, pola Stripe): header `PayWaySim-Signature: t=<unix detik>,v1=<hex HMAC-SHA256(secret, "<t>." + body)>`. Secret = webhook secret merchant (`whsec_...`), dibuka dari `merchants.webhook_secret_encrypted` lewat `credential.Issuer.DecryptWebhookSecret` tepat sebelum dikirim. Body ditandatangani persis seperti byte yang dikirim. Merchant memverifikasi dengan menghitung ulang HMAC dari body mentah, membandingkan constant-time, lalu menolak `t` yang berselisih lebih dari 5 menit dari jamnya (anti-replay). Boleh ada beberapa `v1` (cadangan rotasi secret) dan key lain diabaikan.
 

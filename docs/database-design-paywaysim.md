@@ -82,6 +82,7 @@ erDiagram
     WEBHOOK_LOGS {
         uuid id PK
         uuid merchant_id FK
+        uuid payment_request_id FK
         text event_type
         text status
         int attempt_count
@@ -93,6 +94,7 @@ erDiagram
     USERS ||--o{ PAYMENT_REQUESTS : membayar
     MERCHANTS ||--o{ PAYMENT_REQUESTS : membuat
     MERCHANTS ||--o{ WEBHOOK_LOGS : menerima
+    PAYMENT_REQUESTS ||--o{ WEBHOOK_LOGS : memicu
     MERCHANTS ||--o{ REFUNDS : mengajukan
     WALLETS ||--o{ TOPUPS : "top-up Midtrans"
     WALLETS ||--o{ TRANSACTIONS : "ledger entry"
@@ -206,15 +208,20 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 
 | Kolom | Tipe | Keterangan |
 |---|---|---|
-| id | UUID PK | |
+| id | UUID PK DEFAULT uuidv7() | sekaligus ID event yang dikirim ke merchant (untuk membuang kiriman ganda) |
 | merchant_id | UUID NOT NULL FK → merchants | |
+| payment_request_id | UUID NOT NULL FK → payment_requests | ketiga jenis event menyangkut satu invoice; UNIQUE parsial `uq_webhook_logs_payment_succeeded` untuk `payment.succeeded` |
 | event_type | TEXT NOT NULL | payment.succeeded / refund.succeeded / refund.failed |
-| payload | JSONB NOT NULL | body webhook yang dikirim |
-| target_url | TEXT NOT NULL | |
+| payload | JSONB NOT NULL | bagian `data` event saja (objek JSON, dari package `webhookevent`); amplop `{id, type, created_at, data}` disusun worker dari kolom baris ini saat mengirim |
+| target_url | TEXT NOT NULL | disalin dari `payment_requests.callback_url` saat event dibuat |
 | status | TEXT NOT NULL DEFAULT 'pending' | pending / delivered / retrying / failed |
 | attempt_count | INT NOT NULL DEFAULT 0 | |
-| next_retry_at | TIMESTAMPTZ DEFAULT now() | kapan job jatuh tempo; juga dimajukan saat job diklaim, supaya job dari worker yang crash diambil ulang |
+| next_retry_at | TIMESTAMPTZ DEFAULT now() | kapan job jatuh tempo; juga dimajukan saat job diklaim, supaya job dari worker yang crash diambil ulang; NULL setelah final (`chk_webhook_logs_schedule`) |
+| last_attempted_at | TIMESTAMPTZ | |
 | response_status_code | INT | HTTP status dari endpoint merchant di percobaan terakhir |
+| last_error | TEXT | ringkasan error percobaan terakhir, tanpa secret |
+| delivered_at | TIMESTAMPTZ | terisi tepat saat `delivered` (`chk_webhook_logs_delivered`) |
+| created_at, updated_at | TIMESTAMPTZ NOT NULL | |
 
 **`refresh_tokens`**
 
@@ -367,23 +374,45 @@ CREATE UNIQUE INDEX uq_refunds_active_payment
 CREATE INDEX idx_refunds_merchant_id ON refunds(merchant_id);
 
 CREATE TABLE webhook_logs (
+    -- Sekaligus ID event yang dikirim ke merchant, supaya merchant bisa membuang kiriman ganda.
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     merchant_id UUID NOT NULL REFERENCES merchants(id),
-    event_type TEXT NOT NULL,
-    payload JSONB NOT NULL,
-    target_url TEXT NOT NULL,
+    -- Ketiga jenis event menyangkut satu invoice.
+    payment_request_id UUID NOT NULL REFERENCES payment_requests(id),
+    -- Nilainya harus sama dengan domain.WebhookEventType (dijaga integration test repository).
+    event_type TEXT NOT NULL
+        CHECK (event_type IN ('payment.succeeded', 'refund.succeeded', 'refund.failed')),
+    -- Bagian data event saja. Amplop (id, type, created_at) disusun worker dari kolom baris ini.
+    payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+    -- Disalin dari callback_url invoice saat event dibuat.
+    target_url TEXT NOT NULL CHECK (target_url <> ''),
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'delivered', 'retrying', 'failed')),
-    attempt_count INT NOT NULL DEFAULT 0,
-    last_attempted_at TIMESTAMPTZ,
+    attempt_count INT NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    -- Kapan event boleh diambil worker. Event baru langsung jatuh tempo; NULL setelah final.
     next_retry_at TIMESTAMPTZ DEFAULT now(),
+    last_attempted_at TIMESTAMPTZ,
+    -- Status HTTP dari merchant di percobaan terakhir; NULL bila tidak ada jawaban.
     response_status_code INT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    last_error TEXT,
+    delivered_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Hanya event yang masih menunggu dikirim yang punya jadwal.
+    CONSTRAINT chk_webhook_logs_schedule CHECK (
+        (status IN ('pending', 'retrying')) = (next_retry_at IS NOT NULL)
+    ),
+    CONSTRAINT chk_webhook_logs_delivered CHECK ((status = 'delivered') = (delivered_at IS NOT NULL))
 );
-CREATE INDEX idx_webhook_logs_merchant_id ON webhook_logs(merchant_id);
-CREATE INDEX idx_webhook_logs_status ON webhook_logs(status);
-CREATE INDEX idx_webhook_logs_next_retry_at
-    ON webhook_logs(next_retry_at) WHERE status IN ('pending', 'retrying');
+
+-- Worker mencari event yang jatuh tempo, paling lama lebih dulu. Event final tidak masuk index.
+CREATE INDEX idx_webhook_logs_due ON webhook_logs(next_retry_at) WHERE status IN ('pending', 'retrying');
+-- Untuk daftar webhook per merchant, terbaru lebih dulu (dashboard merchant).
+CREATE INDEX idx_webhook_logs_merchant_id ON webhook_logs(merchant_id, created_at DESC);
+-- Satu invoice paling banyak punya satu event payment.succeeded, walaupun kode aplikasi salah.
+-- Event refund tidak dibatasi di sini (refund yang gagal boleh dicoba lagi).
+CREATE UNIQUE INDEX uq_webhook_logs_payment_succeeded
+    ON webhook_logs(payment_request_id) WHERE event_type = 'payment.succeeded';
 ```
 
 ## 5. Strategi Konkurensi & Locking
@@ -440,7 +469,7 @@ Alur:
 
 ## 7. Urutan Migrasi
 
-Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-9 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
+Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-10 sudah ada di repo; sisanya rencana, dan nomornya bergeser bila ada migration perubahan di tengah jalan:
 
 1. `000001_create_users`
 2. `000002_create_wallets`
@@ -451,8 +480,8 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-9 su
 7. `000007_create_transactions` (T1.8, tanpa `payment_request_id`)
 8. `000008_create_topups` (T1.13a)
 9. `000009_create_payment_requests` (T2.1, sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id` + CHECK + UNIQUE parsial)
-10. `create_refunds`
-11. `create_webhook_logs`
+10. `000010_create_webhook_logs` (T2.7a; dikerjakan sebelum refund, seperti PaySim)
+11. `create_refunds`
 
 ## 8. Langkah Selanjutnya
 
