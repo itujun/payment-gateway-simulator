@@ -78,6 +78,8 @@ erDiagram
         uuid merchant_id FK
         numeric amount
         text status
+        text failure_code
+        uuid reference_id
     }
     WEBHOOK_LOGS {
         uuid id PK
@@ -200,9 +202,13 @@ Notifikasi Midtrans bisa datang lebih dari sekali. Saldo hanya dikredit saat tra
 | payment_request_id | UUID NOT NULL FK → payment_requests | |
 | merchant_id | UUID NOT NULL FK → merchants | denormalized untuk query tanpa join |
 | amount | NUMERIC(19,2) NOT NULL | MVP: selalu sama dengan amount payment (refund penuh, bukan partial) |
-| status | TEXT NOT NULL DEFAULT 'pending' | pending / succeeded / failed |
-| reason | TEXT | |
-| processed_at | TIMESTAMPTZ | |
+| status | TEXT NOT NULL | succeeded / failed, tanpa default dan tanpa `pending` (refund diproses sinkron, T2.9) |
+| reason | TEXT | 1–255 karakter; NULL bila merchant tidak mengisinya |
+| failure_code | TEXT | insufficient_merchant_balance / wallet_balance_limit; terisi tepat untuk `failed` (`chk_refunds_failure`) |
+| reference_id | UUID NOT NULL UNIQUE | dari Idempotency-Key (sama dengan ledger refund); backstop retry, juga untuk refund `failed` yang tidak punya baris ledger |
+| created_at | TIMESTAMPTZ NOT NULL DEFAULT now() | sekaligus waktu diproses (kolom `processed_at` rencana awal tidak dibuat) |
+
+*Refund sinkron (T2.9):* baris ditulis sekali, di transaction yang sama dengan perpindahan uangnya, langsung dengan hasil akhirnya. Permintaan yang ditolak sebelum dicoba (bukan milik merchant, belum dibayar, sudah di-refund) tidak menjadi baris. UNIQUE parsial `uq_refunds_succeeded` `(payment_request_id) WHERE status = 'succeeded'`: paling banyak satu refund sukses per invoice, refund `failed` boleh berulang. Lapisan "refund penuh sekali" ada tiga: status invoice `refunded` di bawah lock, `uq_refunds_succeeded`, dan `uq_transactions_payment_request_type`.
 
 **`webhook_logs`** (pengiriman keluar: PayWaySim → merchant)
 
@@ -361,17 +367,17 @@ CREATE TABLE refunds (
     payment_request_id UUID NOT NULL REFERENCES payment_requests(id),
     merchant_id UUID NOT NULL REFERENCES merchants(id),
     amount NUMERIC(19,2) NOT NULL CHECK (amount > 0),
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'succeeded', 'failed')),
-    reason TEXT,
+    status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed')),
+    reason TEXT CHECK (char_length(reason) BETWEEN 1 AND 255),
+    failure_code TEXT CHECK (failure_code IN ('insufficient_merchant_balance', 'wallet_balance_limit')),
+    reference_id UUID NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    processed_at TIMESTAMPTZ
+    CONSTRAINT chk_refunds_failure CHECK ((status = 'failed') = (failure_code IS NOT NULL))
 );
+-- Satu payment hanya boleh punya satu refund sukses; refund yang failed boleh diulang.
+CREATE UNIQUE INDEX uq_refunds_succeeded ON refunds(payment_request_id) WHERE status = 'succeeded';
+CREATE INDEX idx_refunds_merchant_id ON refunds(merchant_id, created_at DESC);
 CREATE INDEX idx_refunds_payment_request_id ON refunds(payment_request_id);
--- Satu payment hanya boleh punya satu refund aktif; refund yang failed boleh diulang.
-CREATE UNIQUE INDEX uq_refunds_active_payment
-    ON refunds(payment_request_id) WHERE status IN ('pending', 'succeeded');
-CREATE INDEX idx_refunds_merchant_id ON refunds(merchant_id);
 
 CREATE TABLE webhook_logs (
     -- Sekaligus ID event yang dikirim ke merchant, supaya merchant bisa membuang kiriman ganda.
@@ -481,7 +487,7 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-10 s
 8. `000008_create_topups` (T1.13a)
 9. `000009_create_payment_requests` (T2.1, sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id` + CHECK + UNIQUE parsial)
 10. `000010_create_webhook_logs` (T2.7a; dikerjakan sebelum refund, seperti PaySim)
-11. `create_refunds`
+11. `000011_create_refunds` (T2.9)
 
 ## 8. Langkah Selanjutnya
 
