@@ -96,7 +96,8 @@ func TestCheckout_ForwardsRequest(t *testing.T) {
 		BalanceAfter: 1_500_000,
 	}
 	payments := &fakePayments{checkoutResult: want}
-	svc := NewService(&fakeMerchants{}, payments, Config{})
+	paid := &countingNotifier{}
+	svc := NewService(&fakeMerchants{}, payments, Config{Paid: paid})
 	svc.now = func() time.Time { return now }
 
 	got, err := svc.Checkout(t.Context(), in)
@@ -110,12 +111,17 @@ func TestCheckout_ForwardsRequest(t *testing.T) {
 	if payments.checkoutReq == nil || *payments.checkoutReq != wantReq {
 		t.Errorf("repository request = %+v, want %+v", payments.checkoutReq, wantReq)
 	}
+	// Worker webhook dibangunkan sekali setelah pembayaran COMMIT.
+	if paid.n != 1 {
+		t.Errorf("Paid notified %d times, want 1", paid.n)
+	}
 }
 
 // Tanpa ReferenceID repository tidak dipanggil: semua pembayaran akan berbagi uuid.Nil.
 func TestCheckout_MissingReference(t *testing.T) {
 	payments := &fakePayments{}
-	svc := NewService(&fakeMerchants{}, payments, Config{})
+	paid := &countingNotifier{}
+	svc := NewService(&fakeMerchants{}, payments, Config{Paid: paid})
 
 	_, err := svc.Checkout(t.Context(), CheckoutInput{UserID: uuid.New(), PaymentID: uuid.New()})
 	if !errors.Is(err, errMissingReference) {
@@ -123,6 +129,9 @@ func TestCheckout_MissingReference(t *testing.T) {
 	}
 	if payments.checkoutReq != nil {
 		t.Errorf("repository called with %+v, want no call", payments.checkoutReq)
+	}
+	if paid.n != 0 {
+		t.Errorf("Paid notified %d times, want 0", paid.n)
 	}
 }
 
@@ -143,7 +152,8 @@ func TestCheckout_RepositoryErrors(t *testing.T) {
 	} {
 		t.Run(repoErr.Error(), func(t *testing.T) {
 			payments := &fakePayments{checkoutErr: fmt.Errorf("checkout: %w", repoErr)}
-			svc := NewService(&fakeMerchants{}, payments, Config{})
+			paid := &countingNotifier{}
+			svc := NewService(&fakeMerchants{}, payments, Config{Paid: paid})
 
 			got, err := svc.Checkout(t.Context(), CheckoutInput{UserID: uuid.New(), PaymentID: uuid.New(), ReferenceID: uuid.New()})
 			if !errors.Is(err, repoErr) {
@@ -152,6 +162,15 @@ func TestCheckout_RepositoryErrors(t *testing.T) {
 			if got != (domain.Checkout{}) {
 				t.Errorf("checkout = %+v, want empty on error", got)
 			}
+			// Tidak ada pembayaran, jadi tidak ada event baru untuk dikirim.
+			if paid.n != 0 {
+				t.Errorf("Paid notified %d times, want 0", paid.n)
+			}
 		})
 	}
 }
+
+// countingNotifier menghitung berapa kali dibunyikan.
+type countingNotifier struct{ n int }
+
+func (c *countingNotifier) Notify() { c.n++ }

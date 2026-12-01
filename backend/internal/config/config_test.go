@@ -492,3 +492,55 @@ func TestLoadPaymentExpiry(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadWebhookDelivery(t *testing.T) {
+	defaults := Webhook{Timeout: 10 * time.Second, Workers: 5, PollInterval: 5 * time.Second}
+	tests := []struct {
+		name, timeout, workers, interval string
+		want                             Webhook
+		wantErr                          bool
+	}{
+		{name: "defaults", want: defaults},
+		{name: "explicit values", timeout: "3s", workers: "2", interval: "1m", want: Webhook{Timeout: 3 * time.Second, Workers: 2, PollInterval: time.Minute}},
+		{name: "smallest values", timeout: "1s", workers: "1", interval: "1s", want: Webhook{Timeout: time.Second, Workers: 1, PollInterval: time.Second}},
+		{name: "largest values", timeout: "30s", workers: "50", interval: "60s", want: Webhook{Timeout: 30 * time.Second, Workers: 50, PollInterval: time.Minute}},
+		{name: "timeout too short", timeout: "500ms", wantErr: true},
+		{name: "timeout too long", timeout: "31s", wantErr: true},
+		{name: "timeout without unit", timeout: "10", wantErr: true},
+		{name: "zero workers", workers: "0", wantErr: true},
+		{name: "too many workers", workers: "51", wantErr: true},
+		{name: "workers not a number", workers: "five", wantErr: true},
+		{name: "interval too short", interval: "999ms", wantErr: true},
+		{name: "interval too long", interval: "61s", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("WEBHOOK_TIMEOUT", tt.timeout)
+			t.Setenv("WEBHOOK_WORKERS", tt.workers)
+			t.Setenv("WEBHOOK_POLL_INTERVAL", tt.interval)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.Webhook != tt.want {
+				t.Errorf("Webhook = %+v, want %+v", cfg.Webhook, tt.want)
+			}
+			// Lease selalu lebih panjang dari timeout, apa pun nilainya.
+			if lease := cfg.Webhook.Lease(); lease != tt.want.Timeout+15*time.Second {
+				t.Errorf("Lease() = %s, want timeout + 15s", lease)
+			}
+		})
+	}
+}

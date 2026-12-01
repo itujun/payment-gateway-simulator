@@ -17,6 +17,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/config"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/external/midtrans"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/external/webhookhttp"
 	httphandler "github.com/itujun/payment-gateway-simulator/backend/internal/handler/http"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
@@ -30,6 +31,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/webhook"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/worker"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -42,6 +44,10 @@ const (
 	writeTimeout      = 30 * time.Second
 	idleTimeout       = 60 * time.Second
 	shutdownTimeout   = 15 * time.Second
+
+	// webhookRetryDelay adalah jeda tetap sebelum webhook yang gagal dicoba lagi. T2.8 menggantinya
+	// dengan exponential backoff dan batas percobaan.
+	webhookRetryDelay = 30 * time.Second
 )
 
 func main() {
@@ -110,11 +116,25 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 
 	walletRepo := postgres.NewWalletRepository(pool)
 	merchantRepo := postgres.NewMerchantRepository(pool)
+	// webhookWake dibunyikan checkout yang berhasil, supaya worker webhook langsung mengirim.
+	webhookWake := worker.NewSignal()
 	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
-		payment.Config{Callback: callbackurl.Policy{
-			RequireHTTPS: cfg.IsProduction(),
+		payment.Config{
+			Callback: callbackurl.Policy{
+				RequireHTTPS: cfg.IsProduction(),
+				AllowPrivate: cfg.Webhook.AllowPrivateTargets,
+			},
+			Paid: webhookWake,
+		})
+	webhookService := webhook.NewService(
+		postgres.NewWebhookRepository(pool),
+		webhookhttp.New(webhookhttp.Config{
+			Timeout:      cfg.Webhook.Timeout,
 			AllowPrivate: cfg.Webhook.AllowPrivateTargets,
-		}})
+		}),
+		issuer,
+		webhook.Config{Lease: cfg.Webhook.Lease(), RetryDelay: webhookRetryDelay},
+	)
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{
@@ -151,6 +171,10 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	workers.Go(func() {
 		worker.Run(ctx, appLogger, worker.PaymentExpiry(paymentService, appLogger,
 			cfg.PaymentExpiry.Interval, cfg.PaymentExpiry.BatchSize))
+	})
+	workers.Go(func() {
+		worker.Run(ctx, appLogger, worker.WebhookDelivery(webhookService, appLogger,
+			cfg.Webhook.PollInterval, cfg.Webhook.Timeout, cfg.Webhook.Workers, webhookWake))
 	})
 
 	server := &http.Server{

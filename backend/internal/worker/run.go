@@ -20,11 +20,47 @@ type Job struct {
 	// Run adalah satu putaran. Error dicatat, lalu job tetap dijalankan di putaran berikutnya:
 	// gangguan database sesaat tidak mematikan worker.
 	Run func(ctx context.Context) error
+	// Wake opsional: bila diisi, putaran berikutnya dimulai begitu Signal ini dibunyikan, tanpa
+	// menunggu Interval. Nil berarti hanya mengikuti Interval.
+	Wake *Signal
 }
 
-// Run menjalankan job sekali saat start, lalu setiap Interval sampai ctx selesai. Putaran tidak
-// pernah tumpang tindih: putaran yang lebih lama dari Interval menunda putaran berikutnya
-// (time.Ticker membuang tick yang terlewat). Run baru kembali setelah putaran yang sedang
+// Signal membangunkan job dari luar (mis. setelah checkout COMMIT). Beberapa Notify sebelum job
+// sempat bangun digabung menjadi satu putaran, karena satu putaran sudah mengambil semua yang
+// jatuh tempo.
+type Signal struct {
+	ch chan struct{}
+}
+
+// NewSignal membuat Signal.
+func NewSignal() *Signal {
+	return &Signal{ch: make(chan struct{}, 1)}
+}
+
+// Notify membangunkan job. Tidak pernah menunggu, jadi aman dipanggil dari handler request.
+// Signal nil diabaikan, supaya pemakai yang tidak memasang worker tidak perlu memeriksanya.
+func (s *Signal) Notify() {
+	if s == nil {
+		return
+	}
+	select {
+	case s.ch <- struct{}{}:
+	default: // sudah ada bangunan yang menunggu
+	}
+}
+
+// wakeChan mengembalikan channel Signal, atau nil bila Signal nil. Menerima dari channel nil
+// menunggu selamanya, jadi cabang select-nya tidak pernah terpilih.
+func (s *Signal) wakeChan() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	return s.ch
+}
+
+// Run menjalankan job sekali saat start, lalu setiap Interval atau setiap job.Wake dibunyikan,
+// sampai ctx selesai. Putaran tidak pernah tumpang tindih: putaran yang lebih lama dari Interval
+// menunda putaran berikutnya (time.Ticker membuang tick yang terlewat). Run baru kembali setelah putaran yang sedang
 // berjalan selesai, jadi pemanggil bisa menunggunya sebelum menutup pool database.
 // Job yang tidak lengkap membuat panic saat dirakit (fail fast), seperti RequireRole.
 func Run(ctx context.Context, log *zap.Logger, job Job) {
@@ -43,6 +79,7 @@ func Run(ctx context.Context, log *zap.Logger, job Job) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-job.Wake.wakeChan():
 		}
 	}
 }

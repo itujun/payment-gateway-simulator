@@ -150,6 +150,9 @@ The API reads its configuration from environment variables and refuses to start 
 | `PAYMENT_EXPIRY_INTERVAL` | Optional, default `1m`. How often the background scanner marks overdue pending invoices as `expired`, from `1s` to `1h`. Checkout checks the deadline itself, so this only affects how soon invoice lists show `expired` |
 | `PAYMENT_EXPIRY_BATCH_SIZE` | Optional, default `500`. Maximum invoices marked in one database update, from `1` to `10000`; the scanner repeats batches until none are left |
 | `WEBHOOK_ALLOW_PRIVATE_TARGETS` | Optional, `true` or `false` (default). SSRF protection for merchant webhooks: when off, a `callback_url` pointing at `localhost` or a private, loopback, or link-local IP (e.g. `169.254.169.254`) is rejected with 400. `true` allows such targets for a webhook receiver on your own machine; on in `.env.example` and compose, and the server refuses to start with `true` when `APP_ENV=production` |
+| `WEBHOOK_TIMEOUT` | Optional, default `10s`. Time limit for one webhook attempt to a merchant (connect to response body), from `1s` to `30s`. A merchant that is slower is recorded as failed and retried. A claimed event is hidden from other workers for this value plus 15 seconds |
+| `WEBHOOK_WORKERS` | Optional, default `5`. Webhooks sent at the same time, and events taken per round, from `1` to `50` |
+| `WEBHOOK_POLL_INTERVAL` | Optional, default `5s`. How often the webhook worker looks for due events, from `1s` to `1m`. A successful payment wakes the worker right away, so this mostly paces retries |
 
 ## Troubleshooting
 

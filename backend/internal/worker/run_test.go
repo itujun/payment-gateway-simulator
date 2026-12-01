@@ -189,3 +189,43 @@ func TestRun_PanicsOnInvalidJob(t *testing.T) {
 		})
 	}
 }
+
+// Wake memulai putaran tanpa menunggu interval. Beberapa Notify selama satu putaran berjalan
+// digabung menjadi satu putaran tambahan.
+func TestRun_WakeStartsARoundEarly(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wake := NewSignal()
+	rounds := make(chan struct{})
+	release := make(chan struct{})
+	job := Job{Name: "test", Interval: time.Hour, Timeout: time.Second, Wake: wake, Run: func(context.Context) error {
+		rounds <- struct{}{}
+		<-release
+		return nil
+	}}
+
+	done := startRun(ctx, zap.NewNop(), job)
+	waitFor(t, rounds, "the first round")
+	wake.Notify()
+	wake.Notify()
+	wake.Notify()
+	release <- struct{}{}
+	waitFor(t, rounds, "the round started by Notify")
+	release <- struct{}{}
+
+	select {
+	case <-rounds:
+		t.Fatal("three Notify calls started more than one extra round")
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	waitFor(t, done, "Run to return")
+}
+
+func TestSignal_NilIsIgnored(t *testing.T) {
+	var s *Signal
+	s.Notify() // tidak panic
+	if s.wakeChan() != nil {
+		t.Error("nil Signal has a wake channel")
+	}
+}

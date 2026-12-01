@@ -150,6 +150,9 @@ API membaca konfigurasi dari environment variable dan menolak start bila ada yan
 | `PAYMENT_EXPIRY_INTERVAL` | Opsional, bawaan `1m`. Seberapa sering scanner latar belakang menandai invoice pending yang lewat batas bayar menjadi `expired`, dari `1s` sampai `1h`. Checkout memeriksa batas bayar sendiri, jadi nilai ini hanya menentukan seberapa cepat daftar invoice menampilkan `expired` |
 | `PAYMENT_EXPIRY_BATCH_SIZE` | Opsional, bawaan `500`. Jumlah invoice paling banyak yang ditandai dalam satu update database, dari `1` sampai `10000`; scanner mengulang batch sampai habis |
 | `WEBHOOK_ALLOW_PRIVATE_TARGETS` | Opsional, `true` atau `false` (bawaan). Perlindungan SSRF untuk webhook ke merchant: saat mati, `callback_url` yang mengarah ke `localhost` atau IP privat, loopback, maupun link-local (mis. `169.254.169.254`) ditolak dengan 400. `true` mengizinkan tujuan seperti itu untuk penerima webhook di komputer sendiri; menyala di `.env.example` dan compose, dan server menolak start bila `true` dengan `APP_ENV=production` |
+| `WEBHOOK_TIMEOUT` | Opsional, bawaan `10s`. Batas waktu satu percobaan webhook ke merchant (koneksi sampai body response), dari `1s` sampai `30s`. Merchant yang lebih lambat dicatat gagal lalu dicoba lagi. Event yang sedang diklaim tersembunyi dari worker lain selama nilai ini ditambah 15 detik |
+| `WEBHOOK_WORKERS` | Opsional, bawaan `5`. Jumlah webhook yang dikirim bersamaan, sekaligus jumlah event per putaran, dari `1` sampai `50` |
+| `WEBHOOK_POLL_INTERVAL` | Opsional, bawaan `5s`. Seberapa sering worker webhook mencari event yang jatuh tempo, dari `1s` sampai `1m`. Pembayaran yang berhasil langsung membangunkan worker, jadi nilai ini terutama mengatur retry |
 
 ## Troubleshooting
 

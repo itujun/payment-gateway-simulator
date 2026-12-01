@@ -42,6 +42,22 @@ const (
 	// Satu batch = satu UPDATE; batch besar menahan lock baris lebih lama.
 	defaultPaymentExpiryBatchSize = 500
 	maxPaymentExpiryBatchSize     = 10_000
+
+	// Pengiriman webhook ke merchant. Timeout membatasi satu percobaan; merchant yang lebih lambat
+	// dicatat gagal dan dicoba lagi. Maksimal 30 detik supaya event yang menggantung cepat dilepas.
+	defaultWebhookTimeout = 10 * time.Second
+	maxWebhookTimeout     = 30 * time.Second
+	// Jumlah pengiriman bersamaan, sekaligus jumlah event per putaran.
+	defaultWebhookWorkers = 5
+	maxWebhookWorkers     = 50
+	// Jarak antar putaran bila tidak dibangunkan checkout. Event baru biasanya langsung dikirim
+	// lewat Wake; interval menjaga retry yang jatuh tempo dan event dari server lain.
+	defaultWebhookPollInterval = 5 * time.Second
+	maxWebhookPollInterval     = time.Minute
+	// webhookLeaseMargin ditambahkan ke timeout untuk lease: cukup untuk menyimpan hasil (5 detik
+	// di usecase webhook) dan selisih jam, supaya worker yang hidup selalu selesai sebelum
+	// event-nya bisa diklaim worker lain.
+	webhookLeaseMargin = 15 * time.Second
 )
 
 // Nilai yang valid untuk MIDTRANS_ENV.
@@ -85,6 +101,18 @@ type Webhook struct {
 	// AllowPrivateTargets mematikan perlindungan SSRF: callback_url boleh mengarah ke localhost
 	// dan IP privat, untuk penerima webhook di laptop saat development. Ditolak di production.
 	AllowPrivateTargets bool
+	// Timeout membatasi satu percobaan kirim (koneksi sampai body response).
+	Timeout time.Duration
+	// Workers adalah jumlah pengiriman bersamaan dan jumlah event per putaran.
+	Workers int
+	// PollInterval adalah jarak antar putaran worker.
+	PollInterval time.Duration
+}
+
+// Lease adalah lama event yang diklaim tidak boleh diklaim worker lain. Selalu lebih panjang
+// dari Timeout, jadi klaim ulang hanya terjadi bila worker berhenti di tengah pengiriman.
+func (w Webhook) Lease() time.Duration {
+	return w.Timeout + webhookLeaseMargin
 }
 
 // PaymentExpiry adalah pengaturan scanner yang menandai expired invoice pending yang batas
@@ -196,6 +224,7 @@ func parsePort(raw string) (int, error) {
 // parseWebhook membaca pengaturan webhook. WEBHOOK_ALLOW_PRIVATE_TARGETS=true di production
 // ditolak (bukan sekadar peringatan): tanpa perlindungan SSRF, merchant bisa membuat server
 // PayWaySim mengirim request ke metadata cloud atau PostgreSQL/Redis di jaringan yang sama.
+// WEBHOOK_TIMEOUT, WEBHOOK_WORKERS, dan WEBHOOK_POLL_INTERVAL opsional dengan nilai bawaan.
 func parseWebhook(env string) (Webhook, error) {
 	allowPrivate, err := parseFlag("WEBHOOK_ALLOW_PRIVATE_TARGETS")
 	if err != nil {
@@ -204,7 +233,38 @@ func parseWebhook(env string) (Webhook, error) {
 	if allowPrivate && env == EnvProduction {
 		return Webhook{}, errors.New("WEBHOOK_ALLOW_PRIVATE_TARGETS must be false when APP_ENV=production")
 	}
-	return Webhook{AllowPrivateTargets: allowPrivate}, nil
+	w := Webhook{
+		AllowPrivateTargets: allowPrivate,
+		Timeout:             defaultWebhookTimeout,
+		Workers:             defaultWebhookWorkers,
+		PollInterval:        defaultWebhookPollInterval,
+	}
+	var errs []error
+	if raw := os.Getenv("WEBHOOK_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < time.Second || d > maxWebhookTimeout {
+			errs = append(errs, fmt.Errorf("WEBHOOK_TIMEOUT must be a duration from 1s to %s (e.g. 10s), got %q", maxWebhookTimeout, raw))
+		}
+		w.Timeout = d
+	}
+	if raw := os.Getenv("WEBHOOK_WORKERS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxWebhookWorkers {
+			errs = append(errs, fmt.Errorf("WEBHOOK_WORKERS must be a number from 1 to %d, got %q", maxWebhookWorkers, raw))
+		}
+		w.Workers = n
+	}
+	if raw := os.Getenv("WEBHOOK_POLL_INTERVAL"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < time.Second || d > maxWebhookPollInterval {
+			errs = append(errs, fmt.Errorf("WEBHOOK_POLL_INTERVAL must be a duration from 1s to %s (e.g. 5s), got %q", maxWebhookPollInterval, raw))
+		}
+		w.PollInterval = d
+	}
+	if err := errors.Join(errs...); err != nil {
+		return Webhook{}, err
+	}
+	return w, nil
 }
 
 // parseFlag membaca env bernilai "true" atau "false"; kosong berarti false.

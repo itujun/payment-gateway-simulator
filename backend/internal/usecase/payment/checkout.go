@@ -58,14 +58,25 @@ type CheckoutInput struct {
 // aktif di kedua pihak) diperiksa repository pada baris yang terkunci, jadi usecase hanya mengisi
 // jam: batas bayar dibandingkan dengan s.now(), jam yang sama dengan scanner auto-expire dan
 // halaman bayar. Error repository diteruskan apa adanya (lihat domain.PaymentRequestRepository).
+//
+// Setelah berhasil, cfg.Paid dibunyikan. Event sudah tersimpan di outbox bersama pembayaran, jadi
+// bunyi ini hanya mempercepat pengiriman; bila terlewat, putaran worker berikutnya tetap
+// mengirimnya. Retry yang menerima struk lama juga membunyikannya, dan itu tidak apa-apa.
 func (s *Service) Checkout(ctx context.Context, in CheckoutInput) (domain.Checkout, error) {
 	if in.ReferenceID == uuid.Nil {
 		return domain.Checkout{}, errMissingReference
 	}
-	return s.payments.Checkout(ctx, domain.CheckoutRequest{
+	result, err := s.payments.Checkout(ctx, domain.CheckoutRequest{
 		PaymentRequestID: in.PaymentID,
 		UserID:           in.UserID,
 		ReferenceID:      in.ReferenceID,
 		Now:              s.now(),
 	})
+	if err != nil {
+		return domain.Checkout{}, err
+	}
+	if s.cfg.Paid != nil {
+		s.cfg.Paid.Notify()
+	}
+	return result, nil
 }
