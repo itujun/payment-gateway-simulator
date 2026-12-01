@@ -186,3 +186,32 @@ func (q *Queries) MarkPaymentRequestPaid(ctx context.Context, arg MarkPaymentReq
 	)
 	return i, err
 }
+
+const markPaymentRequestRefunded = `-- name: MarkPaymentRequestRefunded :one
+UPDATE payment_requests
+SET status = 'refunded', updated_at = now()
+WHERE id = $1 AND status = 'paid'
+RETURNING id, merchant_id, amount, description, callback_url, status, paid_by_user_id, expires_at, paid_at, created_at, updated_at
+`
+
+// Refund (T2.11): hanya dipanggil setelah LockPaymentRequestByID di transaction yang sama. Syarat
+// status paid adalah penjaga kedua; tanpa baris yang berubah, pgx mengembalikan ErrNoRows.
+// Pembayar dan paid_at tetap terisi (chk_payment_requests_paid).
+func (q *Queries) MarkPaymentRequestRefunded(ctx context.Context, id uuid.UUID) (PaymentRequest, error) {
+	row := q.db.QueryRow(ctx, markPaymentRequestRefunded, id)
+	var i PaymentRequest
+	err := row.Scan(
+		&i.ID,
+		&i.MerchantID,
+		&i.Amount,
+		&i.Description,
+		&i.CallbackURL,
+		&i.Status,
+		&i.PaidByUserID,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

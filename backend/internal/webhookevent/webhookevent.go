@@ -74,3 +74,48 @@ func PaymentSucceeded(p domain.PaymentRequest) ([]byte, error) {
 		PaidAt:      p.PaidAt.UTC(),
 	})
 }
+
+// refundData adalah data event refund.succeeded dan refund.failed.
+type refundData struct {
+	RefundID   uuid.UUID           `json:"refund_id"`
+	PaymentID  uuid.UUID           `json:"payment_id"`
+	MerchantID uuid.UUID           `json:"merchant_id"`
+	Amount     string              `json:"amount"`
+	Currency   string              `json:"currency"`
+	Status     domain.RefundStatus `json:"status"`
+	// FailureCode null untuk refund succeeded.
+	FailureCode *domain.RefundFailureCode `json:"failure_code"`
+	// Reason null bila merchant tidak mengisinya.
+	Reason      *string   `json:"reason"`
+	ProcessedAt time.Time `json:"processed_at"`
+}
+
+// Refund menyusun event untuk refund yang baru tercatat: jenisnya (refund.succeeded atau
+// refund.failed, mengikuti status) dan datanya. Status dan kode kegagalan yang tidak berpasangan
+// (aturan chk_refunds_failure) berarti bug di pemanggil, jadi ditolak.
+func Refund(r domain.Refund) (domain.WebhookEventType, []byte, error) {
+	var typ domain.WebhookEventType
+	switch {
+	case r.Status == domain.RefundSucceeded && r.FailureCode == nil:
+		typ = domain.WebhookRefundSucceeded
+	case r.Status == domain.RefundFailed && r.FailureCode != nil:
+		typ = domain.WebhookRefundFailed
+	default:
+		return "", nil, errors.New("webhookevent: refund status and failure code do not match")
+	}
+	data, err := json.Marshal(refundData{
+		RefundID:    r.ID,
+		PaymentID:   r.PaymentRequestID,
+		MerchantID:  r.MerchantID,
+		Amount:      r.Amount.String(),
+		Currency:    currencyIDR,
+		Status:      r.Status,
+		FailureCode: r.FailureCode,
+		Reason:      r.Reason,
+		ProcessedAt: r.CreatedAt.UTC(),
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return typ, data, nil
+}

@@ -27,8 +27,16 @@ var ErrPaymentRequestAlreadyPaid = errors.New("payment request already paid")
 // ErrPaymentRequestExpired berarti batas bayar invoice sudah lewat (lihat PaymentRequest.IsExpired).
 var ErrPaymentRequestExpired = errors.New("payment request expired")
 
+// ErrPaymentRequestNotRefundable berarti invoice belum pernah dibayar (pending atau expired), jadi
+// tidak ada dana yang bisa dikembalikan.
+var ErrPaymentRequestNotRefundable = errors.New("payment request not refundable")
+
+// ErrPaymentRequestAlreadyRefunded berarti invoice sudah di-refund. Refund selalu penuh, jadi
+// hanya bisa sekali.
+var ErrPaymentRequestAlreadyRefunded = errors.New("payment request already refunded")
+
 // ErrMerchantInactive berarti akun pemilik merchant sudah dinonaktifkan, jadi merchant itu tidak
-// bisa menerima pembayaran.
+// bisa menerima pembayaran maupun memproses refund.
 var ErrMerchantInactive = errors.New("merchant inactive")
 
 // ErrInvalidMoney berarti teks bukan nominal rupiah yang sah (lihat ParseMoney).

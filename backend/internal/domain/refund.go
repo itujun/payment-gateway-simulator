@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,4 +52,35 @@ type Refund struct {
 	ReferenceID uuid.UUID
 	// CreatedAt sekaligus waktu refund diproses.
 	CreatedAt time.Time
+}
+
+// RefundRequest adalah perintah me-refund penuh satu invoice milik merchant pemanggil.
+type RefundRequest struct {
+	PaymentRequestID uuid.UUID
+	// MerchantID adalah merchant milik pemanggil (dari API key atau access token), bukan dari body.
+	// Invoice merchant lain dijawab seperti invoice yang tidak ada.
+	MerchantID uuid.UUID
+	// Reason nil bila merchant tidak mengisinya; sudah di-trim dan divalidasi usecase.
+	Reason *string
+	// ReferenceID menandai satu niat refund (dibuat dari Idempotency-Key), ditulis ke baris refund
+	// dan kedua baris ledgernya.
+	ReferenceID uuid.UUID
+}
+
+// RefundRepository menyimpan refund.
+type RefundRepository interface {
+	// RefundPayment mencoba me-refund penuh invoice req.PaymentRequestID dalam satu transaction,
+	// lalu mencatat hasilnya sebagai Refund bersama event webhook-nya di outbox:
+	//   - succeeded: saldo merchant berkurang, wallet pembayar bertambah, dua baris ledger
+	//     (refund_out dan refund_in), invoice menjadi refunded, event refund.succeeded.
+	//   - failed: tidak ada uang yang berpindah, invoice tetap paid, event refund.failed.
+	// Refund dengan ReferenceID yang sudah tercatat untuk invoice yang sama dikembalikan apa
+	// adanya, tanpa mencoba lagi dan tanpa event baru.
+	// Error (tanpa refund yang tercatat):
+	//   - ErrPaymentRequestNotFound: invoice tidak ada, atau milik merchant lain.
+	//   - ErrReferenceReused: ReferenceID sudah tercatat untuk invoice lain.
+	//   - ErrPaymentRequestAlreadyRefunded: invoice sudah di-refund.
+	//   - ErrPaymentRequestNotRefundable: invoice belum dibayar (pending atau expired).
+	//   - ErrMerchantInactive: akun merchant sudah dinonaktifkan.
+	RefundPayment(ctx context.Context, req RefundRequest) (Refund, error)
 }

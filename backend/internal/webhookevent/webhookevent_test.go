@@ -103,3 +103,78 @@ func TestEnvelope_RejectsDataThatIsNotAnObject(t *testing.T) {
 		}
 	}
 }
+
+func succeededRefund() domain.Refund {
+	// Jam WIB: processed_at harus tetap dikirim dalam UTC.
+	createdAt := time.Date(2026, 12, 2, 9, 15, 0, 500000000, time.FixedZone("WIB", 7*60*60))
+	return domain.Refund{
+		ID:               uuid.MustParse("019adf2e-0000-7000-8000-0000000000f1"),
+		PaymentRequestID: uuid.MustParse("019adf2e-0000-7000-8000-000000000001"),
+		MerchantID:       uuid.MustParse("019adf2e-0000-7000-8000-000000000002"),
+		Amount:           1_000_050,
+		Status:           domain.RefundSucceeded,
+		Reason:           new("Stok habis"),
+		ReferenceID:      uuid.MustParse("019adf2e-0000-7000-8000-0000000000f2"),
+		CreatedAt:        createdAt,
+	}
+}
+
+func TestRefund(t *testing.T) {
+	// Kontrak dengan merchant ditulis literal, seperti payment.succeeded. reference_id tidak dikirim.
+	tests := []struct {
+		name     string
+		edit     func(*domain.Refund)
+		wantType domain.WebhookEventType
+		want     string
+	}{
+		{"succeeded", func(*domain.Refund) {}, domain.WebhookRefundSucceeded,
+			`{"refund_id":"019adf2e-0000-7000-8000-0000000000f1",` +
+				`"payment_id":"019adf2e-0000-7000-8000-000000000001",` +
+				`"merchant_id":"019adf2e-0000-7000-8000-000000000002",` +
+				`"amount":"10000.50","currency":"IDR","status":"succeeded","failure_code":null,` +
+				`"reason":"Stok habis","processed_at":"2026-12-02T02:15:00.5Z"}`},
+		{"failed without reason", func(r *domain.Refund) {
+			r.Status, r.FailureCode, r.Reason = domain.RefundFailed, new(domain.RefundInsufficientMerchantBalance), nil
+		}, domain.WebhookRefundFailed,
+			`{"refund_id":"019adf2e-0000-7000-8000-0000000000f1",` +
+				`"payment_id":"019adf2e-0000-7000-8000-000000000001",` +
+				`"merchant_id":"019adf2e-0000-7000-8000-000000000002",` +
+				`"amount":"10000.50","currency":"IDR","status":"failed",` +
+				`"failure_code":"insufficient_merchant_balance",` +
+				`"reason":null,"processed_at":"2026-12-02T02:15:00.5Z"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := succeededRefund()
+			tt.edit(&r)
+			typ, got, err := Refund(r)
+			if err != nil {
+				t.Fatalf("Refund: %v", err)
+			}
+			if typ != tt.wantType {
+				t.Errorf("type = %s, want %s", typ, tt.wantType)
+			}
+			if string(got) != tt.want {
+				t.Errorf("payload =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+// Status dan kode kegagalan yang tidak berpasangan berarti bug di pemanggil.
+func TestRefund_RejectsMismatchedStatus(t *testing.T) {
+	tests := map[string]func(*domain.Refund){
+		"succeeded with failure code": func(r *domain.Refund) { r.FailureCode = new(domain.RefundWalletBalanceLimit) },
+		"failed without failure code": func(r *domain.Refund) { r.Status = domain.RefundFailed },
+		"unknown status":              func(r *domain.Refund) { r.Status = "pending" },
+	}
+	for name, edit := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := succeededRefund()
+			edit(&r)
+			if typ, got, err := Refund(r); err == nil {
+				t.Errorf("Refund = %s %s, want an error", typ, got)
+			}
+		})
+	}
+}

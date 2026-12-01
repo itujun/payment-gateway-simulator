@@ -34,6 +34,18 @@ func (m *Merchant) Credit(amount Money) error {
 	return nil
 }
 
+// Debit mengurangi saldo merchant sebesar amount (refund ke wallet pembayar). Aturannya sama dengan
+// Wallet.Debit: ErrInvalidAmount bila amount tidak lebih dari nol, ErrInsufficientBalance bila
+// saldo kurang. Saldo tidak berubah bila ada error.
+func (m *Merchant) Debit(amount Money) error {
+	balance, err := subtractFromBalance(m.Balance, amount)
+	if err != nil {
+		return err
+	}
+	m.Balance = balance
+	return nil
+}
+
 // MerchantCredentials adalah kredensial baru milik merchant.
 // APIKey hanya ditampilkan sekali ke merchant dan tidak pernah disimpan;
 // database hanya menyimpan hash, prefix, dan webhook secret yang terenkripsi.

@@ -13,7 +13,7 @@ import (
 )
 
 // Checkout membayar invoice dengan saldo wallet dalam satu transaction. Urutan lock mengikuti jalur
-// invoice (payment_requests → wallets → merchants), sama untuk refund nanti, jadi keduanya tidak
+// invoice (payment_requests → wallets → merchants), sama dengan RefundPayment, jadi keduanya tidak
 // bisa saling deadlock:
 //
 //  1. Kunci invoice. Checkout lain untuk invoice yang sama menunggu di sini, lalu membaca status
@@ -159,18 +159,24 @@ func recordedCheckout(ctx context.Context, queries *sqlcgen.Queries, invoice dom
 }
 
 // enqueuePaymentSucceeded menulis event payment.succeeded untuk invoice yang baru dibayar ke
-// outbox, di transaction checkout yang sama. Tujuannya callback_url invoice.
+// outbox, di transaction checkout yang sama.
 func enqueuePaymentSucceeded(ctx context.Context, queries *sqlcgen.Queries, paid domain.PaymentRequest) error {
 	payload, err := webhookevent.PaymentSucceeded(paid)
 	if err != nil {
 		return err
 	}
+	return enqueueInvoiceEvent(ctx, queries, paid, domain.WebhookPaymentSucceeded, payload)
+}
+
+// enqueueInvoiceEvent menulis satu event tentang invoice ke outbox, di transaction pemicunya.
+// Event milik merchant invoice, dan tujuannya callback_url invoice.
+func enqueueInvoiceEvent(ctx context.Context, queries *sqlcgen.Queries, invoice domain.PaymentRequest, typ domain.WebhookEventType, payload []byte) error {
 	return queries.CreateWebhookLog(ctx, sqlcgen.CreateWebhookLogParams{
-		MerchantID:       paid.MerchantID,
-		PaymentRequestID: paid.ID,
-		EventType:        string(domain.WebhookPaymentSucceeded),
+		MerchantID:       invoice.MerchantID,
+		PaymentRequestID: invoice.ID,
+		EventType:        string(typ),
 		Payload:          payload,
-		TargetURL:        paid.CallbackURL,
+		TargetURL:        invoice.CallbackURL,
 	})
 }
 

@@ -52,3 +52,12 @@ UPDATE payment_requests
 SET status = 'paid', paid_by_user_id = @paid_by_user_id::uuid, paid_at = now(), updated_at = now()
 WHERE id = @id AND status = 'pending'
 RETURNING *;
+
+-- name: MarkPaymentRequestRefunded :one
+-- Refund (T2.11): hanya dipanggil setelah LockPaymentRequestByID di transaction yang sama. Syarat
+-- status paid adalah penjaga kedua; tanpa baris yang berubah, pgx mengembalikan ErrNoRows.
+-- Pembayar dan paid_at tetap terisi (chk_payment_requests_paid).
+UPDATE payment_requests
+SET status = 'refunded', updated_at = now()
+WHERE id = @id AND status = 'paid'
+RETURNING *;

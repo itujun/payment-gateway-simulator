@@ -20,13 +20,11 @@ type Wallet struct {
 // Debit mengurangi saldo sebesar amount. Error: ErrInvalidAmount bila amount tidak lebih dari nol,
 // ErrInsufficientBalance bila saldo kurang. Saldo tidak berubah bila ada error.
 func (w *Wallet) Debit(amount Money) error {
-	if amount <= 0 {
-		return ErrInvalidAmount
+	balance, err := subtractFromBalance(w.Balance, amount)
+	if err != nil {
+		return err
 	}
-	if w.Balance < amount {
-		return ErrInsufficientBalance
-	}
-	w.Balance -= amount
+	w.Balance = balance
 	return nil
 }
 
@@ -39,6 +37,18 @@ func (w *Wallet) Credit(amount Money) error {
 	}
 	w.Balance = balance
 	return nil
+}
+
+// subtractFromBalance adalah aturan Debit yang dipakai bersama wallet dan merchant: amount harus
+// lebih dari nol, dan saldo tidak boleh menjadi negatif.
+func subtractFromBalance(balance, amount Money) (Money, error) {
+	if amount <= 0 {
+		return balance, ErrInvalidAmount
+	}
+	if balance < amount {
+		return balance, ErrInsufficientBalance
+	}
+	return balance - amount, nil
 }
 
 // addToBalance adalah aturan Credit yang dipakai bersama wallet dan merchant: amount harus lebih
