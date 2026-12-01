@@ -56,6 +56,7 @@ backend/
 │   ├── ratelimit/             # aturan jatah request + hitungan GCRA di Redis (redis_rate)
 │   ├── idempotency/           # catatan Idempotency-Key di Redis (skrip Lua), request hash, reference_id UUIDv5
 │   ├── webhooksig/            # tanda tangan webhook ke merchant: PayWaySim-Signature (HMAC-SHA256 + timestamp)
+│   ├── netguard/              # alamat yang tidak boleh dituju webhook (SSRF): BlockedAddr, BlockedHost
 │   ├── testdb/                # PostgreSQL asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── testredis/             # Redis asli untuk integration test (testcontainers-go, build tag integration)
 │   ├── domain/                # entities + interface repository (User, Wallet, Merchant, ...)
@@ -67,7 +68,9 @@ backend/
 │   ├── handler/http/            # Gin handler + request/response DTO
 │   ├── middleware/               # auth, RBAC, idempotency, rate limit, request-id/logging
 │   ├── worker/                    # webhook delivery pool, invoice-expiry ticker
-│   └── external/midtrans/          # klien Snap API
+│   └── external/
+│       ├── midtrans/               # klien Snap API
+│       └── webhookhttp/            # pengirim webhook ke merchant, IP diperiksa saat dial (SSRF)
 ├── db/
 │   ├── migrations/                 # file golang-migrate (urutan sesuai Database Design Bagian 7)
 │   └── queries/                    # *.sql sumber untuk sqlc generate
