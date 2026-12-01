@@ -3,7 +3,7 @@
 // bukan di entitas domain.
 //
 // Kolom webhook_logs.payload hanya menyimpan bagian data event. Amplop yang memuat ID event,
-// jenis, dan waktunya disusun saat dikirim (T2.7c) dari kolom baris yang sama.
+// jenis, dan waktunya disusun saat dikirim (Envelope) dari kolom baris yang sama.
 package webhookevent
 
 import (
@@ -15,8 +15,36 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 )
 
+// Header yang dikirim bersama setiap webhook, selain tanda tangan (webhooksig.Header).
+const (
+	// HeaderEventID sama dengan field "id" amplop. Pengiriman at-least-once, jadi merchant
+	// membuang kiriman ganda dengan mencatat ID ini.
+	HeaderEventID = "PayWaySim-Event-Id"
+	// HeaderEventType sama dengan field "type" amplop.
+	HeaderEventType = "PayWaySim-Event-Type"
+)
+
 // currencyIDR adalah satu-satunya mata uang PayWaySim.
 const currencyIDR = "IDR"
+
+// envelope adalah body webhook yang diterima merchant.
+type envelope struct {
+	ID        uuid.UUID               `json:"id"`
+	Type      domain.WebhookEventType `json:"type"`
+	CreatedAt time.Time               `json:"created_at"`
+	Data      json.RawMessage         `json:"data"`
+}
+
+// Envelope menyusun body webhook dari kolom baris webhook_logs: ID event, jenis, waktu event
+// dibuat (UTC), dan data yang tersimpan. Hasilnya byte yang ditandatangani dan dikirim apa adanya.
+// Data yang bukan objek JSON berarti baris rusak, jadi ditolak.
+func Envelope(id uuid.UUID, typ domain.WebhookEventType, createdAt time.Time, data []byte) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil || object == nil {
+		return nil, errors.New("webhookevent: data must be a JSON object")
+	}
+	return json.Marshal(envelope{ID: id, Type: typ, CreatedAt: createdAt.UTC(), Data: data})
+}
 
 // paymentData adalah data event payment.succeeded.
 type paymentData struct {

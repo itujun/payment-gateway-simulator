@@ -77,3 +77,29 @@ func TestPaymentSucceeded_RejectsUnpaidInvoice(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvelope(t *testing.T) {
+	id := uuid.MustParse("019adf2e-0000-7000-8000-0000000000e1")
+	createdAt := time.Date(2026, 12, 1, 17, 30, 5, 123456000, time.FixedZone("WIB", 7*60*60))
+	// Data apa adanya dari kolom JSONB: berspasi dan urutan field versi PostgreSQL.
+	data := []byte(`{"amount": "10000.50", "status": "paid"}`)
+
+	got, err := Envelope(id, domain.WebhookPaymentSucceeded, createdAt, data)
+	if err != nil {
+		t.Fatalf("Envelope: %v", err)
+	}
+	// Data ikut dirapatkan (tanpa spasi), tetapi isinya dan urutannya tidak berubah.
+	const want = `{"id":"019adf2e-0000-7000-8000-0000000000e1","type":"payment.succeeded",` +
+		`"created_at":"2026-12-01T10:30:05.123456Z","data":{"amount":"10000.50","status":"paid"}}`
+	if string(got) != want {
+		t.Errorf("envelope =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestEnvelope_RejectsDataThatIsNotAnObject(t *testing.T) {
+	for _, data := range []string{``, `{rusak`, `null`, `[1,2]`, `"paid"`, `10`} {
+		if got, err := Envelope(uuid.New(), domain.WebhookPaymentSucceeded, time.Now(), []byte(data)); err == nil {
+			t.Errorf("Envelope(%q) = %s, want an error", data, got)
+		}
+	}
+}
