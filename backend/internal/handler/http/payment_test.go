@@ -211,6 +211,7 @@ func TestCreatePayment_Errors(t *testing.T) {
 		{name: "description too long", err: payment.ErrInvalidDescription, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "callback not a url", err: callbackurl.ErrInvalid, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "callback needs https", err: callbackurl.ErrHTTPSRequired, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
+		{name: "callback to private target", err: callbackurl.ErrPrivateTarget, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "expires_in out of range", err: payment.ErrInvalidExpiresIn, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "no callback at all", err: payment.ErrCallbackURLRequired, wantStatus: http.StatusUnprocessableEntity, wantCode: "CALLBACK_URL_REQUIRED"},
 		{name: "account disabled", err: domain.ErrUserInactive, wantStatus: http.StatusForbidden, wantCode: "ACCOUNT_DISABLED"},

@@ -57,7 +57,8 @@ type CreateInput struct {
 // Error:
 //   - domain.ErrInvalidMoney, domain.ErrInvalidAmount: nominal tidak sah atau nol.
 //   - ErrInvalidDescription, ErrInvalidExpiresIn: lihat masing-masing.
-//   - callbackurl.ErrInvalid, callbackurl.ErrHTTPSRequired: callback_url dari request tidak sah.
+//   - callbackurl.ErrInvalid, callbackurl.ErrHTTPSRequired, callbackurl.ErrPrivateTarget:
+//     callback_url dari request tidak sah.
 //   - ErrCallbackURLRequired: tidak ada callback dari request maupun default merchant.
 //   - error dari repository diteruskan apa adanya: domain.ErrMerchantNotFound bila akun bukan
 //     merchant, dan domain.ErrUserInactive bila akunnya nonaktif. Jalur JWT butuh cek ini, karena
@@ -76,7 +77,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (domain.PaymentReq
 	}
 	override := strings.TrimSpace(in.CallbackURL)
 	if override != "" {
-		if err := callbackurl.Validate(override, s.cfg.RequireHTTPSCallback); err != nil {
+		if err := callbackurl.Validate(override, s.cfg.Callback); err != nil {
 			return domain.PaymentRequest{}, err
 		}
 	}

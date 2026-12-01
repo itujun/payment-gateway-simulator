@@ -60,6 +60,8 @@ services:
       ENABLE_API_DOCS: "true"
       ENABLE_SIMULATED_TOPUP: "true"
       PUBLIC_APP_URL: http://localhost:5173
+      # Development: callback_url boleh ke localhost/IP privat (penerima webhook lokal).
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: "true"
       # Diambil dari .env di root (dibaca otomatis oleh compose). Tanpa .env semuanya kosong, jadi
       # top-up Midtrans mati dan stack tetap bisa dijalankan tanpa akun Midtrans.
       MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}

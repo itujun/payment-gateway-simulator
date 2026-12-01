@@ -149,6 +149,7 @@ The API reads its configuration from environment variables and refuses to start 
 | `MIDTRANS_TIMEOUT` | Optional, default `8s`. Time limit for one Midtrans API call, above 0 and at most `15s` |
 | `PAYMENT_EXPIRY_INTERVAL` | Optional, default `1m`. How often the background scanner marks overdue pending invoices as `expired`, from `1s` to `1h`. Checkout checks the deadline itself, so this only affects how soon invoice lists show `expired` |
 | `PAYMENT_EXPIRY_BATCH_SIZE` | Optional, default `500`. Maximum invoices marked in one database update, from `1` to `10000`; the scanner repeats batches until none are left |
+| `WEBHOOK_ALLOW_PRIVATE_TARGETS` | Optional, `true` or `false` (default). SSRF protection for merchant webhooks: when off, a `callback_url` pointing at `localhost` or a private, loopback, or link-local IP (e.g. `169.254.169.254`) is rejected with 400. `true` allows such targets for a webhook receiver on your own machine; on in `.env.example` and compose, and the server refuses to start with `true` when `APP_ENV=production` |
 
 ## Troubleshooting
 

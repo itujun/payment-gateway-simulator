@@ -1,14 +1,18 @@
-// Package callbackurl memeriksa bentuk URL webhook merchant. Satu aturan untuk semua tempat
-// callback diisi: override per invoice (create payment, T2.2) dan callback default merchant
-// (dashboard, T2.16).
+// Package callbackurl memeriksa URL webhook merchant. Satu aturan untuk semua tempat callback
+// diisi: override per invoice (create payment, T2.2) dan callback default merchant (dashboard,
+// T2.16).
 //
-// Ini hanya pemeriksaan bentuk. Penolakan IP privat/loopback (SSRF) dilakukan saat koneksi
-// webhook dibuat (T2.15), karena alamat DNS bisa berubah setelah URL ini diperiksa.
+// Selain bentuk URL, host yang jelas mengarah ke jaringan internal (localhost, IP literal privat)
+// langsung ditolak supaya merchant tahu saat itu juga. Ini bukan penjaga utama SSRF: nama domain
+// publik bisa diarahkan DNS ke IP privat setelah URL ini diperiksa, jadi IP tujuan diperiksa lagi
+// saat koneksi webhook dibuat (T2.15b).
 package callbackurl
 
 import (
 	"errors"
 	"net/url"
+
+	"github.com/itujun/payment-gateway-simulator/backend/internal/netguard"
 )
 
 // MaxLength adalah batas panjang URL dalam byte, batas praktis yang diterima browser dan server.
@@ -20,12 +24,24 @@ var (
 	ErrInvalid = errors.New("callbackurl: invalid callback url")
 	// ErrHTTPSRequired berarti URL memakai http padahal https diwajibkan (production).
 	ErrHTTPSRequired = errors.New("callbackurl: https required")
+	// ErrPrivateTarget berarti host mengarah ke localhost atau jaringan privat (lihat
+	// netguard.BlockedHost), padahal Policy.AllowPrivate mati.
+	ErrPrivateTarget = errors.New("callbackurl: private target")
 )
 
-// Validate memeriksa raw yang sudah di-trim pemanggil. requireHTTPS menolak http, dinyalakan di
-// production supaya payload webhook (berisi signature HMAC) tidak terkirim tanpa enkripsi.
-// Di development http tetap boleh, mis. untuk penerima webhook lokal.
-func Validate(raw string, requireHTTPS bool) error {
+// Policy adalah aturan yang bergantung pada lingkungan server.
+type Policy struct {
+	// RequireHTTPS menolak http, dinyalakan di production supaya payload webhook (berisi
+	// signature HMAC) tidak terkirim tanpa enkripsi.
+	RequireHTTPS bool
+	// AllowPrivate menerima localhost dan IP privat, hanya untuk development (penerima webhook
+	// di laptop). Config menolak nilai true di production.
+	AllowPrivate bool
+}
+
+// Validate memeriksa raw yang sudah di-trim pemanggil. Pemeriksaan berurutan: bentuk URL, skema,
+// lalu host, jadi URL yang rusak selalu ErrInvalid.
+func Validate(raw string, p Policy) error {
 	if len(raw) > MaxLength {
 		return ErrInvalid
 	}
@@ -36,13 +52,17 @@ func Validate(raw string, requireHTTPS bool) error {
 	}
 	switch u.Scheme {
 	case "https":
-		return nil
+		// Boleh di semua lingkungan; host tetap diperiksa di bawah.
 	case "http":
-		if requireHTTPS {
+		if p.RequireHTTPS {
 			return ErrHTTPSRequired
 		}
-		return nil
 	default:
 		return ErrInvalid
 	}
+	// Hostname membuang port dan kurung siku IPv6: "[::1]:9000" menjadi "::1".
+	if !p.AllowPrivate && netguard.BlockedHost(u.Hostname()) {
+		return ErrPrivateTarget
+	}
+	return nil
 }

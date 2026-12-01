@@ -76,6 +76,15 @@ type Config struct {
 	Midtrans Midtrans
 	// PaymentExpiry mengatur scanner auto-expire invoice.
 	PaymentExpiry PaymentExpiry
+	// Webhook mengatur pengiriman webhook PayWaySim ke merchant.
+	Webhook Webhook
+}
+
+// Webhook adalah pengaturan webhook PayWaySim ke callback_url merchant.
+type Webhook struct {
+	// AllowPrivateTargets mematikan perlindungan SSRF: callback_url boleh mengarah ke localhost
+	// dan IP privat, untuk penerima webhook di laptop saat development. Ditolak di production.
+	AllowPrivateTargets bool
 }
 
 // PaymentExpiry adalah pengaturan scanner yang menandai expired invoice pending yang batas
@@ -126,9 +135,10 @@ func Load() (*Config, error) {
 	publicAppURL, publicAppURLErr := parsePublicAppURL(os.Getenv("PUBLIC_APP_URL"))
 	midtrans, midtransErr := parseMidtrans(env)
 	paymentExpiry, paymentExpiryErr := parsePaymentExpiry()
+	webhook, webhookErr := parseWebhook(env)
 	if err := errors.Join(envErr, portErr, databaseErr, redisErr, webhookSecretKeyErr, jwtSecretErr, keyReuseErr,
 		trustedProxiesErr, enableAPIDocsErr, enableSimulatedTopupErr, publicAppURLErr, midtransErr,
-		paymentExpiryErr); err != nil {
+		paymentExpiryErr, webhookErr); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 	return &Config{
@@ -144,6 +154,7 @@ func Load() (*Config, error) {
 		PublicAppURL:         publicAppURL,
 		Midtrans:             midtrans,
 		PaymentExpiry:        paymentExpiry,
+		Webhook:              webhook,
 	}, nil
 }
 
@@ -180,6 +191,20 @@ func parsePort(raw string) (int, error) {
 		return 0, fmt.Errorf("PORT must be a number between 1 and %d, got %q", maxPort, raw)
 	}
 	return port, nil
+}
+
+// parseWebhook membaca pengaturan webhook. WEBHOOK_ALLOW_PRIVATE_TARGETS=true di production
+// ditolak (bukan sekadar peringatan): tanpa perlindungan SSRF, merchant bisa membuat server
+// PayWaySim mengirim request ke metadata cloud atau PostgreSQL/Redis di jaringan yang sama.
+func parseWebhook(env string) (Webhook, error) {
+	allowPrivate, err := parseFlag("WEBHOOK_ALLOW_PRIVATE_TARGETS")
+	if err != nil {
+		return Webhook{}, err
+	}
+	if allowPrivate && env == EnvProduction {
+		return Webhook{}, errors.New("WEBHOOK_ALLOW_PRIVATE_TARGETS must be false when APP_ENV=production")
+	}
+	return Webhook{AllowPrivateTargets: allowPrivate}, nil
 }
 
 // parseFlag membaca env bernilai "true" atau "false"; kosong berarti false.

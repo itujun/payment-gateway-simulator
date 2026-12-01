@@ -19,6 +19,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testredis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
@@ -209,7 +210,7 @@ func newAuthFlow(t *testing.T) authFlow {
 		Wallet:   wallet.NewService(wallets),
 		Merchant: merchant.NewService(merchants, issuer),
 		Payment: payment.NewService(merchants, postgres.NewPaymentRequestRepository(pool),
-			payment.Config{RequireHTTPSCallback: true}),
+			payment.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		APIKeys:      merchants,

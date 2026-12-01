@@ -188,6 +188,9 @@ func writeCreatePaymentError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, codeValidationError, "Deskripsi maksimal 255 karakter")
 	case errors.Is(err, callbackurl.ErrHTTPSRequired):
 		writeError(c, http.StatusBadRequest, codeValidationError, "callback_url wajib memakai https")
+	case errors.Is(err, callbackurl.ErrPrivateTarget):
+		writeError(c, http.StatusBadRequest, codeValidationError,
+			"callback_url tidak boleh mengarah ke localhost atau alamat jaringan privat")
 	case errors.Is(err, callbackurl.ErrInvalid):
 		writeError(c, http.StatusBadRequest, codeValidationError,
 			"callback_url harus URL http atau https lengkap dengan host, maksimal 2048 karakter, tanpa user:password")

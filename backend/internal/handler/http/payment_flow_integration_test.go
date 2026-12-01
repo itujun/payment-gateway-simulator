@@ -157,6 +157,11 @@ func TestCreatePaymentFlow_Rejected(t *testing.T) {
 		rec := flow.sendPayment(paymentAPIPath, toko.apiKey, "r-4", `{"amount":"10000","callback_url":"http://toko.example/webhook"}`)
 		flow.expectRejected(rec, http.StatusBadRequest, "VALIDATION_ERROR", "http callback")
 	})
+	// SSRF: newAuthFlow memakai aturan production, jadi alamat internal ditolak.
+	t.Run("callback to cloud metadata", func(t *testing.T) {
+		rec := flow.sendPayment(paymentAPIPath, toko.apiKey, "r-7", `{"amount":"10000","callback_url":"https://169.254.169.254/latest"}`)
+		flow.expectRejected(rec, http.StatusBadRequest, "VALIDATION_ERROR", "metadata callback")
+	})
 	// Akun nonaktif ditolak di kedua pintu: APIKeyAuth membaca is_active, dan jalur JWT dicek
 	// usecase, karena access token masih berlaku sampai 15 menit.
 	t.Run("disabled merchant", func(t *testing.T) {

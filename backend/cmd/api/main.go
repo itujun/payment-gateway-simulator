@@ -26,6 +26,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
@@ -110,7 +111,10 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	walletRepo := postgres.NewWalletRepository(pool)
 	merchantRepo := postgres.NewMerchantRepository(pool)
 	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
-		payment.Config{RequireHTTPSCallback: cfg.IsProduction()})
+		payment.Config{Callback: callbackurl.Policy{
+			RequireHTTPS: cfg.IsProduction(),
+			AllowPrivate: cfg.Webhook.AllowPrivateTargets,
+		}})
 
 	router, err := httphandler.NewRouter(appLogger, httphandler.Dependencies{
 		ReadinessChecks: []httphandler.ReadinessCheck{

@@ -251,8 +251,9 @@ func TestLoadPublicAppURL(t *testing.T) {
 // TestLoadFlags menguji semua env bernilai "true"/"false" dengan kasus yang sama.
 func TestLoadFlags(t *testing.T) {
 	flags := map[string]func(*Config) bool{
-		"ENABLE_API_DOCS":        func(c *Config) bool { return c.EnableAPIDocs },
-		"ENABLE_SIMULATED_TOPUP": func(c *Config) bool { return c.EnableSimulatedTopup },
+		"ENABLE_API_DOCS":               func(c *Config) bool { return c.EnableAPIDocs },
+		"ENABLE_SIMULATED_TOPUP":        func(c *Config) bool { return c.EnableSimulatedTopup },
+		"WEBHOOK_ALLOW_PRIVATE_TARGETS": func(c *Config) bool { return c.Webhook.AllowPrivateTargets },
 	}
 	tests := []struct {
 		name    string
@@ -304,6 +305,45 @@ func TestLoadFlags(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestLoadWebhookProduction melengkapi TestLoadFlags (yang berjalan di development): di production
+// perlindungan SSRF tidak boleh dimatikan.
+func TestLoadWebhookProduction(t *testing.T) {
+	tests := []struct {
+		raw     string
+		wantErr bool
+	}{
+		{raw: "", wantErr: false},
+		{raw: "false", wantErr: false},
+		{raw: "true", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run("allow private "+tt.raw, func(t *testing.T) {
+			t.Setenv("APP_ENV", EnvProduction)
+			t.Setenv("DATABASE_URL", testDatabaseURL)
+			t.Setenv("REDIS_URL", testRedisURL)
+			t.Setenv("WEBHOOK_SECRET_ENCRYPTION_KEY", testWebhookSecretKey)
+			t.Setenv("JWT_SECRET", testJWTSecret)
+			t.Setenv("MIDTRANS_SERVER_KEY", testMidtransServerKey)
+			t.Setenv("WEBHOOK_ALLOW_PRIVATE_TARGETS", tt.raw)
+
+			cfg, err := Load()
+
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "WEBHOOK_ALLOW_PRIVATE_TARGETS") {
+					t.Fatalf("err = %v, want an error naming WEBHOOK_ALLOW_PRIVATE_TARGETS", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.Webhook.AllowPrivateTargets {
+				t.Error("AllowPrivateTargets = true in production")
+			}
+		})
 	}
 }
 

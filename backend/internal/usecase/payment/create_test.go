@@ -125,7 +125,7 @@ func TestCreate(t *testing.T) {
 	merchants := &fakeMerchants{merchant: tokoKopi(new("https://toko.example/default-hook"))}
 	payments := &fakePayments{}
 
-	invoice, err := NewService(merchants, payments, Config{RequireHTTPSCallback: true}).Create(t.Context(), validInput())
+	invoice, err := NewService(merchants, payments, Config{Callback: callbackurl.Policy{RequireHTTPS: true}}).Create(t.Context(), validInput())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestCreate_Defaults(t *testing.T) {
 // Input yang pasti ditolak berhenti sebelum database dibaca.
 func TestCreate_InvalidInput(t *testing.T) {
 	tests := []struct {
-		name  string
-		edit  func(*CreateInput)
-		https bool
-		want  error
+		name   string
+		edit   func(*CreateInput)
+		policy callbackurl.Policy
+		want   error
 	}{
 		{name: "amount not a number", edit: func(in *CreateInput) { in.Amount = "dua puluh" }, want: domain.ErrInvalidMoney},
 		{name: "amount with three decimals", edit: func(in *CreateInput) { in.Amount = "10.505" }, want: domain.ErrInvalidMoney},
@@ -188,7 +188,9 @@ func TestCreate_InvalidInput(t *testing.T) {
 		{name: "zero amount", edit: func(in *CreateInput) { in.Amount = "0.00" }, want: domain.ErrInvalidAmount},
 		{name: "description over limit", edit: func(in *CreateInput) { in.Description = strings.Repeat("é", 256) }, want: ErrInvalidDescription},
 		{name: "callback not a url", edit: func(in *CreateInput) { in.CallbackURL = "toko.example/hook" }, want: callbackurl.ErrInvalid},
-		{name: "callback http in production", edit: func(in *CreateInput) { in.CallbackURL = "http://toko.example/hook" }, https: true, want: callbackurl.ErrHTTPSRequired},
+		{name: "callback http in production", edit: func(in *CreateInput) { in.CallbackURL = "http://toko.example/hook" }, policy: callbackurl.Policy{RequireHTTPS: true}, want: callbackurl.ErrHTTPSRequired},
+		{name: "callback to localhost", edit: func(in *CreateInput) { in.CallbackURL = "http://localhost:9000/hook" }, want: callbackurl.ErrPrivateTarget},
+		{name: "callback to cloud metadata", edit: func(in *CreateInput) { in.CallbackURL = "http://169.254.169.254/latest" }, want: callbackurl.ErrPrivateTarget},
 		{name: "expires_in zero", edit: func(in *CreateInput) { in.ExpiresIn = new(int64(0)) }, want: ErrInvalidExpiresIn},
 		{name: "expires_in negative", edit: func(in *CreateInput) { in.ExpiresIn = new(int64(-900)) }, want: ErrInvalidExpiresIn},
 		{name: "expires_in below 5 minutes", edit: func(in *CreateInput) { in.ExpiresIn = new(int64(299)) }, want: ErrInvalidExpiresIn},
@@ -201,7 +203,7 @@ func TestCreate_InvalidInput(t *testing.T) {
 			in := validInput()
 			tt.edit(&in)
 
-			_, err := NewService(merchants, payments, Config{RequireHTTPSCallback: tt.https}).Create(t.Context(), in)
+			_, err := NewService(merchants, payments, Config{Callback: tt.policy}).Create(t.Context(), in)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
@@ -217,12 +219,14 @@ func TestCreate_Limits(t *testing.T) {
 	tests := []struct {
 		name    string
 		edit    func(*CreateInput)
+		policy  callbackurl.Policy
 		wantTTL time.Duration
 	}{
 		{name: "expires_in 5 minutes", edit: func(in *CreateInput) { in.ExpiresIn = new(int64(300)) }, wantTTL: 5 * time.Minute},
 		{name: "expires_in 7 days", edit: func(in *CreateInput) { in.ExpiresIn = new(int64(604_800)) }, wantTTL: 7 * 24 * time.Hour},
 		{name: "description 255 characters", edit: func(in *CreateInput) { in.Description = strings.Repeat("é", 255) }, wantTTL: 15 * time.Minute},
-		{name: "callback http in development", edit: func(in *CreateInput) { in.CallbackURL = "http://localhost:9000/hook" }, wantTTL: 15 * time.Minute},
+		{name: "callback http in development", edit: func(in *CreateInput) { in.CallbackURL = "http://toko.example:9000/hook" }, wantTTL: 15 * time.Minute},
+		{name: "callback to localhost when allowed", edit: func(in *CreateInput) { in.CallbackURL = "http://localhost:9000/hook" }, policy: callbackurl.Policy{AllowPrivate: true}, wantTTL: 15 * time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,7 +234,7 @@ func TestCreate_Limits(t *testing.T) {
 			in := validInput()
 			tt.edit(&in)
 
-			if _, err := NewService(&fakeMerchants{merchant: tokoKopi(nil)}, payments, Config{}).Create(t.Context(), in); err != nil {
+			if _, err := NewService(&fakeMerchants{merchant: tokoKopi(nil)}, payments, Config{Callback: tt.policy}).Create(t.Context(), in); err != nil {
 				t.Fatalf("Create: %v", err)
 			}
 			if payments.draft == nil || payments.draft.TTL != tt.wantTTL {
