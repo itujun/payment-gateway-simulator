@@ -7,9 +7,86 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const claimDueWebhooks = `-- name: ClaimDueWebhooks :many
+UPDATE webhook_logs AS w
+SET attempt_count = w.attempt_count + 1,
+    last_attempted_at = $1::timestamptz,
+    next_retry_at = $2::timestamptz,
+    updated_at = now()
+FROM merchants AS m
+WHERE m.id = w.merchant_id AND w.id IN (
+    SELECT due.id FROM webhook_logs AS due
+    WHERE due.status IN ('pending', 'retrying') AND due.next_retry_at <= $1::timestamptz
+    ORDER BY due.next_retry_at
+    LIMIT $3
+    FOR NO KEY UPDATE SKIP LOCKED
+)
+RETURNING w.id, w.merchant_id, w.payment_request_id, w.event_type, w.payload, w.target_url,
+    w.attempt_count, w.created_at, m.webhook_secret_encrypted
+`
+
+type ClaimDueWebhooksParams struct {
+	Now        time.Time
+	LeaseUntil time.Time
+	BatchSize  int32
+}
+
+type ClaimDueWebhooksRow struct {
+	ID                     uuid.UUID
+	MerchantID             uuid.UUID
+	PaymentRequestID       uuid.UUID
+	EventType              string
+	Payload                []byte
+	TargetURL              string
+	AttemptCount           int32
+	CreatedAt              time.Time
+	WebhookSecretEncrypted string
+}
+
+// Worker mengklaim satu batch event yang jatuh tempo, paling lama dulu, dalam satu statement:
+//   - SKIP LOCKED melewati baris yang sedang dikunci worker lain, jadi dua worker tidak pernah
+//     mengklaim event yang sama dan tidak saling menunggu. Event dari checkout yang belum COMMIT
+//     memang tidak terlihat.
+//   - next_retry_at dimajukan ke lease_until (lease): event tidak jatuh tempo lagi selama sedang
+//     dikirim. Bila worker mati di tengah jalan, event jatuh tempo lagi setelah lease habis dan
+//     dikirim ulang (at-least-once).
+//   - attempt_count naik saat klaim dan menjadi token percobaan ini untuk SaveWebhookResult.
+//
+// Secret webhook merchant ikut dibaca lewat FROM merchants (hanya dibaca, tidak dikunci).
+func (q *Queries) ClaimDueWebhooks(ctx context.Context, arg ClaimDueWebhooksParams) ([]ClaimDueWebhooksRow, error) {
+	rows, err := q.db.Query(ctx, claimDueWebhooks, arg.Now, arg.LeaseUntil, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimDueWebhooksRow
+	for rows.Next() {
+		var i ClaimDueWebhooksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantID,
+			&i.PaymentRequestID,
+			&i.EventType,
+			&i.Payload,
+			&i.TargetURL,
+			&i.AttemptCount,
+			&i.CreatedAt,
+			&i.WebhookSecretEncrypted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const createWebhookLog = `-- name: CreateWebhookLog :exec
 INSERT INTO webhook_logs (merchant_id, payment_request_id, event_type, payload, target_url)
@@ -35,4 +112,40 @@ func (q *Queries) CreateWebhookLog(ctx context.Context, arg CreateWebhookLogPara
 		arg.TargetURL,
 	)
 	return err
+}
+
+const saveWebhookResult = `-- name: SaveWebhookResult :execrows
+UPDATE webhook_logs
+SET status = $1, next_retry_at = $2, delivered_at = $3,
+    response_status_code = $4, last_error = $5, updated_at = now()
+WHERE id = $6 AND attempt_count = $7
+`
+
+type SaveWebhookResultParams struct {
+	Status             string
+	NextRetryAt        *time.Time
+	DeliveredAt        *time.Time
+	ResponseStatusCode *int32
+	LastError          *string
+	ID                 uuid.UUID
+	AttemptCount       int32
+}
+
+// Hasil satu percobaan. Hanya disimpan bila attempt_count masih sama dengan saat diklaim: worker
+// yang terlalu lama (lease-nya habis lalu event diklaim ulang) tidak menimpa hasil percobaan yang
+// lebih baru. 0 baris berarti lease sudah berpindah.
+func (q *Queries) SaveWebhookResult(ctx context.Context, arg SaveWebhookResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveWebhookResult,
+		arg.Status,
+		arg.NextRetryAt,
+		arg.DeliveredAt,
+		arg.ResponseStatusCode,
+		arg.LastError,
+		arg.ID,
+		arg.AttemptCount,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
