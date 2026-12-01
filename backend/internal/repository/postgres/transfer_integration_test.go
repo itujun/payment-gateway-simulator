@@ -355,15 +355,15 @@ func assertLedger(t *testing.T, pool *pgxpool.Pool, referenceID uuid.UUID, want 
 	}
 }
 
-// assertBalancesAfter membandingkan semua balance_after milik satu wallet untuk satu jenis
-// transaksi, urut dari terkecil.
-func assertBalancesAfter(t *testing.T, pool *pgxpool.Pool, walletID uuid.UUID, typ string, want ...string) {
+// assertBalancesAfter membandingkan semua balance_after milik satu pemilik (wallet atau merchant)
+// untuk satu jenis transaksi, urut dari terkecil.
+func assertBalancesAfter(t *testing.T, pool *pgxpool.Pool, ownerID uuid.UUID, typ string, want ...string) {
 	t.Helper()
 	// ORDER BY wajib menyebut t.balance_after: nama tanpa tabel lebih dulu dicocokkan ke kolom hasil
 	// SELECT (balance_after::text), sehingga yang diurutkan teks dan "100.00" jatuh sebelum "20.00".
 	rows, err := pool.Query(t.Context(), `
 		SELECT t.balance_after::text FROM transactions AS t
-		WHERE t.wallet_id = $1 AND t.type = $2 ORDER BY t.balance_after`, walletID, typ)
+		WHERE coalesce(t.wallet_id, t.merchant_id) = $1 AND t.type = $2 ORDER BY t.balance_after`, ownerID, typ)
 	if err != nil {
 		t.Fatalf("query balance_after: %v", err)
 	}
@@ -372,7 +372,7 @@ func assertBalancesAfter(t *testing.T, pool *pgxpool.Pool, walletID uuid.UUID, t
 		t.Fatalf("read balance_after: %v", err)
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("%s balance_after of wallet %s = %v, want %v", typ, walletID, got, want)
+		t.Errorf("%s balance_after of %s = %v, want %v", typ, ownerID, got, want)
 	}
 }
 

@@ -223,7 +223,7 @@ func TestRotateRefreshToken_ReuseWaitsForInFlightRotation(t *testing.T) {
 		done <- err
 	}()
 
-	if !waitForLockWait(t, pool) {
+	if !waitForLockWaiters(t, pool, 1) {
 		t.Error("reuse detection did not wait for the user lock")
 	}
 	if err := inFlight.Commit(t.Context()); err != nil {
@@ -235,9 +235,9 @@ func TestRotateRefreshToken_ReuseWaitsForInFlightRotation(t *testing.T) {
 	assertTokens(t, pool, map[string]tokenState{"hash-b": tokenRevoked, "hash-in-flight": tokenRevoked})
 }
 
-// waitForLockWait menunggu sampai ada sesi di database ini yang tertahan lock baris,
+// waitForLockWaiters menunggu sampai paling sedikit n sesi di database ini tertahan lock baris,
 // paling lama 5 detik.
-func waitForLockWait(t *testing.T, pool *pgxpool.Pool) bool {
+func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, n int) bool {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		var waiting int
@@ -246,7 +246,7 @@ func waitForLockWait(t *testing.T, pool *pgxpool.Pool) bool {
 		if err != nil {
 			t.Fatalf("read pg_stat_activity: %v", err)
 		}
-		if waiting > 0 {
+		if waiting >= n {
 			return true
 		}
 	}
