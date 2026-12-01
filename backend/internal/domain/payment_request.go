@@ -116,8 +116,9 @@ type PaymentRequestRepository interface {
 
 	// Checkout membayar invoice req.PaymentRequestID dengan wallet milik req.UserID dalam satu
 	// transaction: saldo wallet berkurang, saldo merchant bertambah, dua baris ledger (payment_out
-	// dan payment_in) dicatat, dan invoice menjadi paid. Invoice yang sudah paid oleh user yang sama
-	// dikembalikan apa adanya tanpa memindahkan uang lagi, walau ReferenceID-nya berbeda.
+	// dan payment_in) dicatat, invoice menjadi paid, dan event webhook payment.succeeded masuk
+	// outbox. Invoice yang sudah paid oleh user yang sama dikembalikan apa adanya tanpa memindahkan
+	// uang atau menulis event lagi, walau ReferenceID-nya berbeda.
 	// Error yang mungkin:
 	//   - ErrPaymentRequestNotFound: invoice tidak ada.
 	//   - ErrPaymentRequestAlreadyPaid: invoice sudah dibayar user lain, atau sudah di-refund.

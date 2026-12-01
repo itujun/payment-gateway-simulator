@@ -13,6 +13,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/webhookevent"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -47,6 +48,7 @@ func TestCheckout(t *testing.T) {
 	if status, _ := invoiceState(t, f.pool, f.invoice.ID); status != domain.PaymentRequestPaid {
 		t.Errorf("stored status = %s, want paid", status)
 	}
+	assertPaymentSucceededEvent(t, f.pool, paid)
 	// Tidak ada trigger updated_at, jadi kedua UPDATE saldo wajib mengisinya sendiri.
 	if !queryTime(t, f.pool, "SELECT updated_at FROM wallets WHERE id = $1", f.budi.ID).After(walletBefore) {
 		t.Error("wallets.updated_at did not move forward")
@@ -73,6 +75,10 @@ func TestCheckout(t *testing.T) {
 	assertMerchantBalance(t, f.pool, f.merchantID, "10000.00")
 	if n := countRows(t, f.pool, "transactions"); n != 2 {
 		t.Errorf("transactions has %d rows after retries, want 2", n)
+	}
+	// Retry tidak menulis event kedua: merchant hanya diberi tahu sekali.
+	if n := countRows(t, f.pool, "webhook_logs"); n != 1 {
+		t.Errorf("webhook_logs has %d rows after retries, want 1", n)
 	}
 }
 
@@ -172,6 +178,40 @@ func TestCheckout_RollbackWhenLastLedgerInsertFails(t *testing.T) {
 	}
 	if after := snapshotCheckout(t, f); after != before {
 		t.Errorf("state changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+// Pembayaran dan event outbox ada di satu transaction: tidak ada pembayaran tanpa event, dan tidak
+// ada event untuk pembayaran yang batal.
+func TestCheckout_PaymentAndEventCommitTogether(t *testing.T) {
+	tests := map[string]string{
+		// INSERT outbox gagal: saldo, ledger, dan invoice yang sudah ditulis ikut batal.
+		"event insert fails": `
+			CREATE TRIGGER fail_checkout BEFORE INSERT ON webhook_logs
+			FOR EACH ROW EXECUTE FUNCTION fail_checkout()`,
+		// COMMIT gagal setelah event ditulis (trigger DEFERRED baru jalan saat COMMIT): event ikut
+		// batal, jadi worker tidak memberi tahu merchant tentang pembayaran yang tidak terjadi.
+		"commit fails": `
+			CREATE CONSTRAINT TRIGGER fail_checkout AFTER UPDATE ON payment_requests
+			DEFERRABLE INITIALLY DEFERRED
+			FOR EACH ROW EXECUTE FUNCTION fail_checkout()`,
+	}
+	for name, trigger := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := newCheckoutFixture(t)
+			exec(t, f.pool, `
+				CREATE FUNCTION fail_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN RAISE EXCEPTION 'forced checkout failure'; END $$`)
+			exec(t, f.pool, trigger)
+			before := snapshotCheckout(t, f)
+
+			if _, err := f.repo.Checkout(t.Context(), f.request()); err == nil {
+				t.Fatal("Checkout err = nil, want the forced failure")
+			}
+			if after := snapshotCheckout(t, f); after != before {
+				t.Errorf("state changed:\nbefore %+v\nafter  %+v", before, after)
+			}
+		})
 	}
 }
 
@@ -378,7 +418,7 @@ func (f checkoutFixture) pay(t *testing.T, userID uuid.UUID) {
 
 // checkoutState adalah semua yang boleh diubah checkout, dalam teks supaya bisa dibandingkan langsung.
 type checkoutState struct {
-	budiBalance, merchantBalance, invoiceStatus, ledgerRows string
+	budiBalance, merchantBalance, invoiceStatus, ledgerRows, webhookRows string
 }
 
 func snapshotCheckout(t *testing.T, f checkoutFixture) checkoutState {
@@ -388,6 +428,7 @@ func snapshotCheckout(t *testing.T, f checkoutFixture) checkoutState {
 		merchantBalance: queryString(t, f.pool, "SELECT balance::text FROM merchants WHERE id = $1", f.merchantID),
 		invoiceStatus:   queryString(t, f.pool, "SELECT status FROM payment_requests WHERE id = $1", f.invoice.ID),
 		ledgerRows:      queryString(t, f.pool, "SELECT count(*)::text FROM transactions"),
+		webhookRows:     queryString(t, f.pool, "SELECT count(*)::text FROM webhook_logs"),
 	}
 }
 
@@ -430,6 +471,37 @@ func assertInvoiceLedger(t *testing.T, pool *pgxpool.Pool, referenceID uuid.UUID
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ledger = %+v\nwant %+v", got, want)
+	}
+}
+
+// assertPaymentSucceededEvent memastikan event outbox invoice paid: payment.succeeded milik
+// merchant-nya, masih pending, ke callback_url invoice, dengan data dari invoice itu.
+func assertPaymentSucceededEvent(t *testing.T, pool *pgxpool.Pool, paid domain.PaymentRequest) {
+	t.Helper()
+	want, err := webhookevent.PaymentSucceeded(paid)
+	if err != nil {
+		t.Fatalf("build expected payload: %v", err)
+	}
+	var (
+		merchantID                   uuid.UUID
+		typ, target, status, payload string
+		samePayload                  bool
+	)
+	// JSONB menyimpan isi, bukan teks aslinya (urutan field bisa berubah), jadi isinya dibandingkan
+	// di PostgreSQL.
+	err = pool.QueryRow(t.Context(), `
+		SELECT merchant_id, event_type, target_url, status, payload::text, payload = $2::jsonb
+		FROM webhook_logs WHERE payment_request_id = $1`, paid.ID, want).
+		Scan(&merchantID, &typ, &target, &status, &payload, &samePayload)
+	if err != nil {
+		t.Fatalf("read webhook event: %v", err)
+	}
+	if merchantID != paid.MerchantID || typ != "payment.succeeded" || target != paid.CallbackURL || status != "pending" {
+		t.Errorf("event = merchant %s, %s to %s, %s; want %s, payment.succeeded to %s, pending",
+			merchantID, typ, target, status, paid.MerchantID, paid.CallbackURL)
+	}
+	if !samePayload {
+		t.Errorf("payload = %s\nwant %s", payload, want)
 	}
 }
 

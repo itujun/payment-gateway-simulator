@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/webhookevent"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -23,8 +24,10 @@ import (
 //  3. Status dan batas bayar (IsExpired pada req.Now, karena scanner bisa terlambat).
 //  4. Kunci wallet pembayar, lalu merchant; tolak akun nonaktif di kedua sisi.
 //  5. Debit wallet, credit merchant, dua baris ledger, lalu invoice menjadi paid.
+//  6. Tulis event payment.succeeded ke outbox webhook_logs. Worker mengirimnya setelah COMMIT.
 //
-// Error apa pun sebelum COMMIT membatalkan semuanya: saldo, ledger, dan status invoice tidak berubah.
+// Error apa pun sebelum COMMIT membatalkan semuanya: saldo, ledger, status invoice, dan event
+// webhook tidak berubah. Retry (langkah 2) tidak menulis event baru.
 func (r *PaymentRequestRepository) Checkout(ctx context.Context, req domain.CheckoutRequest) (domain.Checkout, error) {
 	var result domain.Checkout
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
@@ -128,6 +131,9 @@ func (r *PaymentRequestRepository) Checkout(ctx context.Context, req domain.Chec
 		if err != nil {
 			return err
 		}
+		if err := enqueuePaymentSucceeded(ctx, queries, paid); err != nil {
+			return err
+		}
 
 		result, err = toDomainCheckout(paid, out)
 		return err
@@ -150,6 +156,22 @@ func recordedCheckout(ctx context.Context, queries *sqlcgen.Queries, invoice dom
 		return domain.Checkout{}, fmt.Errorf("payment_out of paid payment request %s: %w", invoice.ID, err)
 	}
 	return toDomainCheckout(invoice, out)
+}
+
+// enqueuePaymentSucceeded menulis event payment.succeeded untuk invoice yang baru dibayar ke
+// outbox, di transaction checkout yang sama. Tujuannya callback_url invoice.
+func enqueuePaymentSucceeded(ctx context.Context, queries *sqlcgen.Queries, paid domain.PaymentRequest) error {
+	payload, err := webhookevent.PaymentSucceeded(paid)
+	if err != nil {
+		return err
+	}
+	return queries.CreateWebhookLog(ctx, sqlcgen.CreateWebhookLogParams{
+		MerchantID:       paid.MerchantID,
+		PaymentRequestID: paid.ID,
+		EventType:        string(domain.WebhookPaymentSucceeded),
+		Payload:          payload,
+		TargetURL:        paid.CallbackURL,
+	})
 }
 
 // invoiceEntry adalah sisi baris ledger invoice: pemiliknya (wallet atau merchant, tepat satu),

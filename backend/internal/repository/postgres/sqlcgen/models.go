@@ -89,3 +89,21 @@ type Wallet struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+type WebhookLog struct {
+	ID                 uuid.UUID
+	MerchantID         uuid.UUID
+	PaymentRequestID   uuid.UUID
+	EventType          string
+	Payload            []byte
+	TargetURL          string
+	Status             string
+	AttemptCount       int32
+	NextRetryAt        *time.Time
+	LastAttemptedAt    *time.Time
+	ResponseStatusCode *int32
+	LastError          *string
+	DeliveredAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
