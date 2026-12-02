@@ -34,11 +34,22 @@ func (f *fakeUsers) GetUserByID(_ context.Context, id uuid.UUID) (domain.User, e
 	return *f.admin, nil
 }
 
-// fakeAccounts mencatat filter yang diterima dan mengembalikan rows atau err.
+// fakeAccounts mencatat filter atau perubahan status yang diterima dan mengembalikan hasil yang diatur.
 type fakeAccounts struct {
 	filter *domain.AccountFilter
 	rows   []domain.Account
 	err    error
+
+	setCalled bool
+	setUserID uuid.UUID
+	setActive bool
+	setResult domain.User
+	setErr    error
+}
+
+func (f *fakeAccounts) SetAccountActive(_ context.Context, userID uuid.UUID, active bool) (domain.User, error) {
+	f.setCalled, f.setUserID, f.setActive = true, userID, active
+	return f.setResult, f.setErr
 }
 
 func (f *fakeAccounts) ListAccounts(_ context.Context, filter domain.AccountFilter) ([]domain.Account, error) {

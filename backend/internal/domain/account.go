@@ -50,4 +50,8 @@ type AccountRepository interface {
 	// ListAccounts membaca satu halaman akun yang cocok dengan filter, terbaru lebih dulu (created_at
 	// lalu id, menurun), beserta wallet atau profil merchant masing-masing. Tanpa lock.
 	ListAccounts(ctx context.Context, filter AccountFilter) ([]Account, error)
+	// SetAccountActive mengaktifkan atau menonaktifkan akun user/merchant di bawah lock baris user.
+	// Menonaktifkan juga mencabut semua refresh token akun itu di transaction yang sama.
+	// Mengembalikan ErrUserNotFound bila akun tidak ada dan ErrAdminAccountProtected bila akun admin.
+	SetAccountActive(ctx context.Context, userID uuid.UUID, active bool) (User, error)
 }

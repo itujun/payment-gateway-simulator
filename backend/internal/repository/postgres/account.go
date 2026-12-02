@@ -2,12 +2,15 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
 )
 
 // likeEscaper membuat potongan email dari admin dicari apa adanya oleh LIKE ... ESCAPE '\':
@@ -76,4 +79,45 @@ func toDomainAccount(row sqlcgen.ListAccountsRow) (domain.Account, error) {
 		account.Merchant = &domain.AccountMerchant{ID: *row.MerchantID, BusinessName: *row.MerchantBusinessName, Balance: balance}
 	}
 	return account, nil
+}
+
+// SetAccountActive mengubah status akun dalam satu transaction: kunci baris user, tolak akun admin,
+// simpan status, lalu (bila menonaktifkan) cabut semua refresh token. Urutan lock sama dengan refresh
+// dan reuse detection (users -> refresh_tokens), jadi refresh yang sedang berjalan untuk akun ini
+// selesai lebih dulu dan tokennya ikut tercabut, atau menunggu lalu menolak karena akun nonaktif.
+func (r *UserRepository) SetAccountActive(ctx context.Context, userID uuid.UUID, active bool) (domain.User, error) {
+	var updated sqlcgen.User
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		queries := sqlcgen.New(tx)
+
+		target, err := queries.LockUserByID(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Role dibaca dari baris yang sudah dikunci; role tidak pernah berubah, tetapi membacanya di
+		// sini membuat penolakan dan perubahan berada di transaction yang sama.
+		if domain.Role(target.Role) == domain.RoleAdmin {
+			return domain.ErrAdminAccountProtected
+		}
+
+		updated, err = queries.SetUserActive(ctx, sqlcgen.SetUserActiveParams{ID: userID, IsActive: active})
+		if err != nil {
+			return err
+		}
+		if !active {
+			// Tanpa ini refresh token akun nonaktif tetap tersimpan sebagai sah selama 7 hari.
+			return queries.RevokeUserRefreshTokens(ctx, userID)
+		}
+		return nil
+	})
+	if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, domain.ErrAdminAccountProtected) {
+		return domain.User{}, err
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("set account active: %w", err)
+	}
+	return toDomainUser(updated), nil
 }

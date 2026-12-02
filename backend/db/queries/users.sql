@@ -21,6 +21,14 @@ FOR NO KEY UPDATE;
 SELECT * FROM users
 WHERE id = $1;
 
+-- name: SetUserActive :one
+-- Status akun dari panel admin (T2.17c). Dipanggil setelah LockUserByID di transaction yang sama,
+-- supaya pencabutan refresh token sesudahnya mengikuti urutan lock auth (users -> refresh_tokens).
+UPDATE users
+SET is_active = $2, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
 -- name: ListAccounts :many
 -- Daftar akun admin (T2.17b): satu halaman akun, terbaru lebih dulu, beserta wallet (role user) atau
 -- profil merchant (role merchant); admin tidak punya keduanya, jadi kolomnya NULL lewat LEFT JOIN.

@@ -222,6 +222,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	adminHandler := &adminHandler{admin: deps.Admin}
 	adminRoutes := protected.Group("/admin", middleware.RequireRole(domain.RoleAdmin))
 	adminRoutes.GET("/users", limit(ruleUserRead, middleware.ByUser), adminHandler.listAccounts)
+	// Mengubah status akun bersifat idempoten (status yang sama dikirim ulang = hasil sama) dan tidak
+	// memindahkan uang, jadi tanpa Idempotency-Key, seperti PATCH callback-url.
+	adminRoutes.PATCH("/users/:id/status", limit(ruleAdminWriteUser, middleware.ByUser), adminHandler.setAccountStatus)
 
 	return router, nil
 }

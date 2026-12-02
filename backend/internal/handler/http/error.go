@@ -29,6 +29,8 @@ const (
 	codeMerchantInactive    = "MERCHANT_INACTIVE"
 	codePaymentRefunded     = "PAYMENT_ALREADY_REFUNDED"
 	codeNotRefundable       = "PAYMENT_NOT_REFUNDABLE"
+	codeUserNotFound        = "USER_NOT_FOUND"
+	codeAdminProtected      = "ADMIN_ACCOUNT_PROTECTED"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge

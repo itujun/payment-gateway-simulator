@@ -18,6 +18,7 @@ import (
 // AdminService adalah usecase panel admin yang dipakai handler. Di production diisi *admin.Service.
 type AdminService interface {
 	ListAccounts(ctx context.Context, in admin.ListAccountsInput) (admin.AccountPage, error)
+	SetAccountStatus(ctx context.Context, in admin.SetAccountStatusInput) (domain.User, error)
 }
 
 // accountMerchantResponse adalah profil merchant di daftar akun admin.
@@ -147,4 +148,94 @@ func writeAdminError(c *gin.Context, err error, logMessage string) {
 		logger.FromContext(c.Request.Context()).Error(logMessage, zap.Error(err))
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
+}
+
+// setAccountStatusRequest adalah status baru akun. Pointer supaya field yang tidak dikirim bisa
+// dibedakan dari false.
+type setAccountStatusRequest struct {
+	IsActive *bool `json:"is_active" example:"false"`
+} //	@name	SetAccountStatusRequest
+
+// accountStatusResponse adalah akun setelah statusnya diubah.
+type accountStatusResponse struct {
+	ID        uuid.UUID `json:"id" swaggertype:"string" format:"uuid"`
+	Email     string    `json:"email" example:"budi@example.com"`
+	Role      string    `json:"role" enums:"user,merchant"`
+	IsActive  bool      `json:"is_active"`
+	UpdatedAt time.Time `json:"updated_at" format:"date-time"`
+} //	@name	AdminAccountStatus
+
+// setAccountStatus menangani PATCH /api/v1/admin/users/:id/status: mengaktifkan atau menonaktifkan
+// akun user/merchant.
+//
+//	@Summary		Activate or deactivate an account (admin)
+//	@Description	Deactivating a user or merchant account blocks login, refresh, its API key, and every route that re-reads the account, and revokes all of its refresh tokens. Access tokens already issued keep working on routes that only check the token until they expire (15 minutes).
+//	@Description	Activating does not restore revoked sessions: the owner logs in again. Sending the current status again is accepted. Admin accounts, including your own, cannot be changed here.
+//	@Tags			admin
+//	@Accept			json
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			id		path		string					true	"Account (user) ID"	format(uuid)
+//	@Param			request	body		setAccountStatusRequest	true	"New status"
+//	@Success		200		{object}	accountStatusResponse
+//	@Failure		400		{object}	apierror.Response	"INVALID_REQUEST or VALIDATION_ERROR"
+//	@Failure		401		{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403		{object}	apierror.Response	"FORBIDDEN (not an admin account) or ACCOUNT_DISABLED"
+//	@Failure		404		{object}	apierror.Response	"USER_NOT_FOUND"
+//	@Failure		413		{object}	apierror.Response	"PAYLOAD_TOO_LARGE"
+//	@Failure		422		{object}	apierror.Response	"ADMIN_ACCOUNT_PROTECTED"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/admin/users/{id}/status [patch]
+func (h *adminHandler) setAccountStatus(c *gin.Context) {
+	ctx := c.Request.Context()
+	claims, ok := middleware.ClaimsFrom(c)
+	if !ok {
+		// Bug penyusunan route, bukan kesalahan client: Auth belum dipasang.
+		logger.FromContext(ctx).Error("set account status used without Auth")
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+	targetID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		writeError(c, http.StatusBadRequest, codeValidationError, "ID akun harus UUID")
+		return
+	}
+	var req setAccountStatusRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	if req.IsActive == nil {
+		writeError(c, http.StatusBadRequest, codeValidationError, "is_active wajib diisi (true atau false)")
+		return
+	}
+
+	user, err := h.admin.SetAccountStatus(ctx, admin.SetAccountStatusInput{
+		AdminUserID:  claims.UserID,
+		TargetUserID: targetID,
+		IsActive:     *req.IsActive,
+	})
+	switch {
+	case err == nil:
+	case errors.Is(err, admin.ErrAccountNotFound):
+		writeError(c, http.StatusNotFound, codeUserNotFound, "Akun tidak ditemukan")
+		return
+	case errors.Is(err, domain.ErrAdminAccountProtected):
+		writeError(c, http.StatusUnprocessableEntity, codeAdminProtected, "Status akun admin tidak bisa diubah lewat panel admin")
+		return
+	default:
+		writeAdminError(c, err, "set account status failed")
+		return
+	}
+
+	// Jejak audit: siapa mengubah status akun siapa. Info, bukan debug, supaya selalu tercatat.
+	logger.FromContext(ctx).Info("admin changed account status",
+		zap.String("admin_id", claims.UserID.String()),
+		zap.String("target_id", user.ID.String()),
+		zap.Bool("is_active", user.IsActive))
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, accountStatusResponse{
+		ID: user.ID, Email: user.Email, Role: string(user.Role), IsActive: user.IsActive, UpdatedAt: user.UpdatedAt,
+	})
 }

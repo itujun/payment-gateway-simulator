@@ -11,6 +11,10 @@ var ErrUserNotFound = errors.New("user not found")
 // ErrUserInactive berarti akun sudah dinonaktifkan.
 var ErrUserInactive = errors.New("user inactive")
 
+// ErrAdminAccountProtected berarti status akun admin tidak boleh diubah lewat panel admin,
+// termasuk akun admin milik pemanggil sendiri.
+var ErrAdminAccountProtected = errors.New("admin account protected")
+
 // ErrWalletNotFound berarti tidak ada wallet milik akun tersebut.
 var ErrWalletNotFound = errors.New("wallet not found")
 

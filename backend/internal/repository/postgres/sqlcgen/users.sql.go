@@ -189,3 +189,32 @@ func (q *Queries) LockUserByID(ctx context.Context, id uuid.UUID) (User, error) 
 	)
 	return i, err
 }
+
+const setUserActive = `-- name: SetUserActive :one
+UPDATE users
+SET is_active = $2, updated_at = now()
+WHERE id = $1
+RETURNING id, email, password_hash, role, is_active, created_at, updated_at
+`
+
+type SetUserActiveParams struct {
+	ID       uuid.UUID
+	IsActive bool
+}
+
+// Status akun dari panel admin (T2.17c). Dipanggil setelah LockUserByID di transaction yang sama,
+// supaya pencabutan refresh token sesudahnya mengikuti urutan lock auth (users -> refresh_tokens).
+func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserActive, arg.ID, arg.IsActive)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

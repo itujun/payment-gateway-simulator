@@ -27,6 +27,15 @@ type fakeAdminService struct {
 	page     admin.AccountPage
 	err      error
 	listWith *admin.ListAccountsInput
+
+	statusUser domain.User
+	statusErr  error
+	statusWith *admin.SetAccountStatusInput
+}
+
+func (f *fakeAdminService) SetAccountStatus(_ context.Context, in admin.SetAccountStatusInput) (domain.User, error) {
+	f.statusWith = &in
+	return f.statusUser, f.statusErr
 }
 
 func (f *fakeAdminService) ListAccounts(_ context.Context, in admin.ListAccountsInput) (admin.AccountPage, error) {
