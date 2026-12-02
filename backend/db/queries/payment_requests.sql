@@ -61,3 +61,32 @@ UPDATE payment_requests
 SET status = 'refunded', updated_at = now()
 WHERE id = @id AND status = 'paid'
 RETURNING *;
+
+-- name: ListMerchantPaymentRequests :many
+-- Satu halaman invoice milik satu merchant, terbaru lebih dulu, beserta event webhook terbaru
+-- masing-masing (NULL bila belum ada, mis. invoice yang belum dibayar). Keyset sama dengan riwayat
+-- wallet: baris pertama memberi index idx_payment_requests_merchant_id batas atas, baris kedua
+-- memutus seri created_at yang sama lewat id.
+-- Event terbaru dipilih subquery yang hanya membaca id lewat idx_webhook_logs_payment_request, sekali
+-- per invoice di halaman ini, lalu baris lengkapnya diambil lewat primary key. Ditulis sebagai LEFT JOIN
+-- ke tabel (bukan LEFT JOIN LATERAL) supaya sqlc tahu kolom webhook bisa NULL.
+SELECT sqlc.embed(p),
+       w.event_type AS webhook_event_type,
+       w.status AS webhook_status,
+       w.attempt_count AS webhook_attempt_count
+FROM payment_requests AS p
+LEFT JOIN webhook_logs AS w ON w.id = (
+    SELECT wl.id
+    FROM webhook_logs AS wl
+    WHERE wl.payment_request_id = p.id
+    ORDER BY wl.created_at DESC, wl.id DESC
+    LIMIT 1
+)
+WHERE p.merchant_id = sqlc.arg('merchant_id')
+  AND p.created_at <= COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity')
+  AND (p.created_at, p.id) < (
+      COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity'),
+      COALESCE(sqlc.narg('before_id')::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT sqlc.arg('row_limit');

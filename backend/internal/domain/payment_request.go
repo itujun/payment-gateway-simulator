@@ -101,6 +101,15 @@ type PaymentRequestDraft struct {
 	TTL time.Duration
 }
 
+// MerchantPaymentRequest adalah satu baris daftar invoice di dashboard merchant.
+type MerchantPaymentRequest struct {
+	// Invoice berstatus apa adanya dari database (pending yang lewat batas belum tentu expired).
+	Invoice PaymentRequest
+	// LatestWebhook adalah event webhook terbaru invoice ini (mis. refund.succeeded setelah
+	// payment.succeeded); nil bila belum ada event, yaitu invoice yang belum pernah dibayar.
+	LatestWebhook *WebhookSummary
+}
+
 // PaymentRequestRepository menyimpan payment request (invoice).
 type PaymentRequestRepository interface {
 	// CreatePaymentRequest mencatat invoice pending baru dari draft. Saldo siapa pun tidak berubah.
@@ -113,6 +122,9 @@ type PaymentRequestRepository interface {
 	// adanya (status pending yang sudah lewat batas tidak diubah). ErrPaymentRequestNotFound bila
 	// tidak ada.
 	GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (CheckoutInvoice, error)
+	// ListMerchantPaymentRequests membaca satu halaman invoice milik merchantID, terbaru lebih dulu
+	// (created_at lalu id, menurun), beserta event webhook terbaru masing-masing. Tanpa lock.
+	ListMerchantPaymentRequests(ctx context.Context, merchantID uuid.UUID, page PageFilter) ([]MerchantPaymentRequest, error)
 
 	// Checkout membayar invoice req.PaymentRequestID dengan wallet milik req.UserID dalam satu
 	// transaction: saldo wallet berkurang, saldo merchant bertambah, dua baris ledger (payment_out

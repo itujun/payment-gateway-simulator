@@ -124,6 +124,90 @@ func (q *Queries) GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID
 	return i, err
 }
 
+const listMerchantPaymentRequests = `-- name: ListMerchantPaymentRequests :many
+SELECT p.id, p.merchant_id, p.amount, p.description, p.callback_url, p.status, p.paid_by_user_id, p.expires_at, p.paid_at, p.created_at, p.updated_at,
+       w.event_type AS webhook_event_type,
+       w.status AS webhook_status,
+       w.attempt_count AS webhook_attempt_count
+FROM payment_requests AS p
+LEFT JOIN webhook_logs AS w ON w.id = (
+    SELECT wl.id
+    FROM webhook_logs AS wl
+    WHERE wl.payment_request_id = p.id
+    ORDER BY wl.created_at DESC, wl.id DESC
+    LIMIT 1
+)
+WHERE p.merchant_id = $1
+  AND p.created_at <= COALESCE($2::timestamptz, 'infinity')
+  AND (p.created_at, p.id) < (
+      COALESCE($2::timestamptz, 'infinity'),
+      COALESCE($3::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $4
+`
+
+type ListMerchantPaymentRequestsParams struct {
+	MerchantID      uuid.UUID
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListMerchantPaymentRequestsRow struct {
+	PaymentRequest      PaymentRequest
+	WebhookEventType    *string
+	WebhookStatus       *string
+	WebhookAttemptCount *int32
+}
+
+// Satu halaman invoice milik satu merchant, terbaru lebih dulu, beserta event webhook terbaru
+// masing-masing (NULL bila belum ada, mis. invoice yang belum dibayar). Keyset sama dengan riwayat
+// wallet: baris pertama memberi index idx_payment_requests_merchant_id batas atas, baris kedua
+// memutus seri created_at yang sama lewat id.
+// Event terbaru dipilih subquery yang hanya membaca id lewat idx_webhook_logs_payment_request, sekali
+// per invoice di halaman ini, lalu baris lengkapnya diambil lewat primary key. Ditulis sebagai LEFT JOIN
+// ke tabel (bukan LEFT JOIN LATERAL) supaya sqlc tahu kolom webhook bisa NULL.
+func (q *Queries) ListMerchantPaymentRequests(ctx context.Context, arg ListMerchantPaymentRequestsParams) ([]ListMerchantPaymentRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listMerchantPaymentRequests,
+		arg.MerchantID,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMerchantPaymentRequestsRow
+	for rows.Next() {
+		var i ListMerchantPaymentRequestsRow
+		if err := rows.Scan(
+			&i.PaymentRequest.ID,
+			&i.PaymentRequest.MerchantID,
+			&i.PaymentRequest.Amount,
+			&i.PaymentRequest.Description,
+			&i.PaymentRequest.CallbackURL,
+			&i.PaymentRequest.Status,
+			&i.PaymentRequest.PaidByUserID,
+			&i.PaymentRequest.ExpiresAt,
+			&i.PaymentRequest.PaidAt,
+			&i.PaymentRequest.CreatedAt,
+			&i.PaymentRequest.UpdatedAt,
+			&i.WebhookEventType,
+			&i.WebhookStatus,
+			&i.WebhookAttemptCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPaymentRequestByID = `-- name: LockPaymentRequestByID :one
 SELECT id, merchant_id, amount, description, callback_url, status, paid_by_user_id, expires_at, paid_at, created_at, updated_at
 FROM payment_requests

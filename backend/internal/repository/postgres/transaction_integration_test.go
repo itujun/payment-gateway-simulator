@@ -134,7 +134,7 @@ func TestListWalletTransactions_CursorPaging(t *testing.T) {
 
 	// Halaman berukuran 2 memotong kelompok baris kembar di tengah.
 	var paged []domain.Transaction
-	var cursor *domain.TransactionCursor
+	var cursor *domain.Cursor
 	for page := 0; page < 10; page++ {
 		rows, err := repo.ListWalletTransactions(t.Context(), budi.ID, domain.TransactionFilter{Limit: 2, Cursor: cursor})
 		if err != nil {
@@ -145,14 +145,14 @@ func TestListWalletTransactions_CursorPaging(t *testing.T) {
 			break
 		}
 		last := rows[len(rows)-1]
-		cursor = &domain.TransactionCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		cursor = &domain.Cursor{CreatedAt: last.CreatedAt, ID: last.ID}
 	}
 	assertIDs(t, paged, ids(all)...)
 
 	// Cursor dan filter waktu bekerja bersama: sesudah baris pertama, sampai menit -2 (inklusif).
 	from := historyBase.Add(-2 * time.Minute)
 	rows, err := repo.ListWalletTransactions(t.Context(), budi.ID, domain.TransactionFilter{
-		Limit: 100, From: &from, Cursor: &domain.TransactionCursor{CreatedAt: all[0].CreatedAt, ID: all[0].ID},
+		Limit: 100, From: &from, Cursor: &domain.Cursor{CreatedAt: all[0].CreatedAt, ID: all[0].ID},
 	})
 	if err != nil {
 		t.Fatalf("cursor with time filter: %v", err)

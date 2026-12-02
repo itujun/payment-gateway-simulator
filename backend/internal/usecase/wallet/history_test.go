@@ -3,13 +3,13 @@ package wallet
 import (
 	"encoding/base64"
 	"errors"
-	"net/url"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/keyset"
 )
 
 // historyRows membuat n baris ledger dengan waktu menurun satu menit per baris, seperti urutan repository.
@@ -35,7 +35,7 @@ func TestListTransactions_PassesFilter(t *testing.T) {
 	owner := walletOwner()
 	repo := &fakeWallets{existing: owner}
 	svc := NewService(repo)
-	cursor := domain.TransactionCursor{CreatedAt: time.Date(2026, 11, 20, 1, 2, 3, 456789000, time.UTC), ID: uuid.New()}
+	cursor := domain.Cursor{CreatedAt: time.Date(2026, 11, 20, 1, 2, 3, 456789000, time.UTC), ID: uuid.New()}
 
 	_, err := svc.ListTransactions(t.Context(), ListTransactionsInput{
 		UserID: owner.UserID,
@@ -43,7 +43,7 @@ func TestListTransactions_PassesFilter(t *testing.T) {
 		From:   "2026-11-01T00:00:00+07:00",
 		To:     "2026-12-01T00:00:00+07:00",
 		Limit:  "5",
-		Cursor: encodeCursor(cursor),
+		Cursor: keyset.Encode(cursor),
 	})
 	if err != nil {
 		t.Fatalf("ListTransactions: %v", err)
@@ -86,8 +86,8 @@ func TestListTransactions_Defaults(t *testing.T) {
 	if got.Types != nil || got.From != nil || got.To != nil || got.Cursor != nil {
 		t.Errorf("filter = %+v, want no type, time, or cursor bounds", got)
 	}
-	if got.Limit != defaultHistoryLimit+1 {
-		t.Errorf("limit = %d, want %d", got.Limit, defaultHistoryLimit+1)
+	if got.Limit != keyset.DefaultLimit+1 {
+		t.Errorf("limit = %d, want %d", got.Limit, keyset.DefaultLimit+1)
 	}
 	if len(page.Transactions) != 0 || page.NextCursor != "" {
 		t.Errorf("page = %+v, want empty last page", page)
@@ -126,7 +126,7 @@ func TestListTransactions_Pages(t *testing.T) {
 				}
 				return
 			}
-			next, err := decodeCursor(page.NextCursor)
+			next, err := keyset.Decode(page.NextCursor)
 			if err != nil {
 				t.Fatalf("decode next cursor %q: %v", page.NextCursor, err)
 			}
@@ -211,25 +211,5 @@ func TestListTransactions_RepositoryErrors(t *testing.T) {
 				t.Errorf("history listed = %v, want %v", listed, tt.wantListed)
 			}
 		})
-	}
-}
-
-// Cursor harus mengembalikan posisi yang sama persis, termasuk mikrodetik dari PostgreSQL.
-// Satu mikrodetik hilang berarti baris bisa terlewat atau muncul dua kali.
-func TestCursor_RoundTrip(t *testing.T) {
-	wib := time.FixedZone("WIB", 7*60*60)
-	want := domain.TransactionCursor{CreatedAt: time.Date(2026, 11, 26, 10, 0, 0, 123456000, wib), ID: uuid.New()}
-
-	encoded := encodeCursor(want)
-	got, err := decodeCursor(encoded)
-	if err != nil {
-		t.Fatalf("decodeCursor(%q): %v", encoded, err)
-	}
-	if !got.CreatedAt.Equal(want.CreatedAt) || got.ID != want.ID {
-		t.Errorf("round trip = %+v, want %+v", got, want)
-	}
-	// Aman ditaruh di query string tanpa escape.
-	if escaped := url.QueryEscape(encoded); escaped != encoded {
-		t.Errorf("cursor %q needs URL escaping (%q)", encoded, escaped)
 	}
 }

@@ -101,6 +101,10 @@ func (f *fakePayments) GetPaymentRequestForCheckout(_ context.Context, id uuid.U
 	return f.found, f.foundErr
 }
 
+func (f *fakePayments) ListMerchantPaymentRequests(context.Context, uuid.UUID, domain.PageFilter) ([]domain.MerchantPaymentRequest, error) {
+	return nil, errors.New("not used yet")
+}
+
 func (f *fakePayments) Checkout(_ context.Context, req domain.CheckoutRequest) (domain.Checkout, error) {
 	f.checkoutReq = &req
 	return f.checkoutResult, f.checkoutErr

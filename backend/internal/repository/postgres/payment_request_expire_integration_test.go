@@ -254,6 +254,7 @@ func withoutIndexScans(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
 	t.Helper()
 	cfg := pool.Config()
 	cfg.ConnConfig.RuntimeParams["enable_indexscan"] = "off"
+	cfg.ConnConfig.RuntimeParams["enable_indexonlyscan"] = "off"
 	cfg.ConnConfig.RuntimeParams["enable_bitmapscan"] = "off"
 	seq, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {

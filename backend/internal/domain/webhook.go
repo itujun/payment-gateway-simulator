@@ -38,6 +38,15 @@ const (
 	WebhookFailed WebhookStatus = "failed"
 )
 
+// WebhookSummary adalah keadaan pengiriman satu event webhook, untuk ditampilkan di dashboard
+// merchant tanpa isi payload-nya.
+type WebhookSummary struct {
+	EventType WebhookEventType
+	Status    WebhookStatus
+	// AttemptCount adalah jumlah percobaan kirim sejauh ini; 0 berarti belum pernah dicoba.
+	AttemptCount int
+}
+
 // ClaimedWebhook adalah event yang sedang dipegang satu worker selama lease-nya.
 type ClaimedWebhook struct {
 	ID               uuid.UUID

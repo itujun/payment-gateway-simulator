@@ -59,6 +59,53 @@ func (r *PaymentRequestRepository) ExpireDuePaymentRequests(ctx context.Context,
 	return int(n), nil
 }
 
+// ListMerchantPaymentRequests membaca satu halaman invoice merchant beserta event webhook terbarunya
+// lewat satu query (lihat komentar query), tanpa lock.
+func (r *PaymentRequestRepository) ListMerchantPaymentRequests(
+	ctx context.Context, merchantID uuid.UUID, page domain.PageFilter,
+) ([]domain.MerchantPaymentRequest, error) {
+	// Limit selalu dari usecase. Nol atau negatif adalah bug pemanggil, bukan "tanpa batas".
+	if page.Limit < 1 || page.Limit > math.MaxInt32 {
+		return nil, fmt.Errorf("list merchant payment requests: invalid limit %d", page.Limit)
+	}
+	params := sqlcgen.ListMerchantPaymentRequestsParams{MerchantID: merchantID, RowLimit: int32(page.Limit)}
+	if page.Cursor != nil {
+		params.BeforeCreatedAt = &page.Cursor.CreatedAt
+		params.BeforeID = &page.Cursor.ID
+	}
+
+	rows, err := sqlcgen.New(r.pool).ListMerchantPaymentRequests(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list merchant payment requests: %w", err)
+	}
+	items := make([]domain.MerchantPaymentRequest, len(rows))
+	for i, row := range rows {
+		if items[i].Invoice, err = toDomainPaymentRequest(row.PaymentRequest); err != nil {
+			return nil, err
+		}
+		if items[i].LatestWebhook, err = toWebhookSummary(row); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+// toWebhookSummary menyalin kolom event dari LEFT JOIN. Ketiganya NULL bersama bila invoice belum
+// punya event; kolom webhook_logs sendiri NOT NULL, jadi sebagian NULL berarti query-nya salah.
+func toWebhookSummary(row sqlcgen.ListMerchantPaymentRequestsRow) (*domain.WebhookSummary, error) {
+	switch {
+	case row.WebhookEventType == nil && row.WebhookStatus == nil && row.WebhookAttemptCount == nil:
+		return nil, nil
+	case row.WebhookEventType == nil || row.WebhookStatus == nil || row.WebhookAttemptCount == nil:
+		return nil, fmt.Errorf("payment request %s: incomplete webhook columns", row.PaymentRequest.ID)
+	}
+	return &domain.WebhookSummary{
+		EventType:    domain.WebhookEventType(*row.WebhookEventType),
+		Status:       domain.WebhookStatus(*row.WebhookStatus),
+		AttemptCount: int(*row.WebhookAttemptCount),
+	}, nil
+}
+
 // GetPaymentRequestForCheckout membaca invoice dan nama merchant-nya lewat satu JOIN, tanpa lock.
 func (r *PaymentRequestRepository) GetPaymentRequestForCheckout(ctx context.Context, id uuid.UUID) (domain.CheckoutInvoice, error) {
 	row, err := sqlcgen.New(r.pool).GetPaymentRequestForCheckout(ctx, id)

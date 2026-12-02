@@ -1,0 +1,1 @@
+DROP INDEX idx_webhook_logs_payment_request;
