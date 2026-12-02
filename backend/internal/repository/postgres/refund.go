@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/webhookevent"
@@ -148,6 +150,34 @@ func (r *RefundRepository) RefundPayment(ctx context.Context, req domain.RefundR
 		return domain.Refund{}, fmt.Errorf("refund payment: %w", err)
 	}
 	return result, nil
+}
+
+// ListMerchantRefunds membaca satu halaman riwayat refund merchant lewat satu JOIN ke invoice, tanpa lock.
+func (r *RefundRepository) ListMerchantRefunds(
+	ctx context.Context, merchantID uuid.UUID, page domain.PageFilter,
+) ([]domain.MerchantRefund, error) {
+	// Limit selalu dari usecase. Nol atau negatif adalah bug pemanggil, bukan "tanpa batas".
+	if page.Limit < 1 || page.Limit > math.MaxInt32 {
+		return nil, fmt.Errorf("list merchant refunds: invalid limit %d", page.Limit)
+	}
+	params := sqlcgen.ListMerchantRefundsParams{MerchantID: merchantID, RowLimit: int32(page.Limit)}
+	if page.Cursor != nil {
+		params.BeforeCreatedAt = &page.Cursor.CreatedAt
+		params.BeforeID = &page.Cursor.ID
+	}
+
+	rows, err := sqlcgen.New(r.pool).ListMerchantRefunds(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list merchant refunds: %w", err)
+	}
+	items := make([]domain.MerchantRefund, len(rows))
+	for i, row := range rows {
+		if items[i].Refund, err = toDomainRefund(row.Refund); err != nil {
+			return nil, err
+		}
+		items[i].PaymentDescription = row.PaymentDescription
+	}
+	return items, nil
 }
 
 // moveRefund memindahkan amount dari merchant ke wallet pada salinan yang sudah dikunci. Saldo yang

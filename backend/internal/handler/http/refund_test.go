@@ -22,17 +22,26 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// fakeRefundService mencatat input dan mengembalikan hasil yang disiapkan test; got nil berarti
-// usecase tidak dipanggil.
+// fakeRefundService mencatat input dan mengembalikan hasil yang disiapkan test; got dan listWith
+// nil berarti usecase tidak dipanggil.
 type fakeRefundService struct {
 	refund domain.Refund
 	err    error
 	got    *refund.CreateInput
+
+	page     refund.MerchantRefundPage
+	pageErr  error
+	listWith *refund.ListForMerchantInput
 }
 
 func (f *fakeRefundService) Create(_ context.Context, in refund.CreateInput) (domain.Refund, error) {
 	f.got = &in
 	return f.refund, f.err
+}
+
+func (f *fakeRefundService) ListForMerchant(_ context.Context, in refund.ListForMerchantInput) (refund.MerchantRefundPage, error) {
+	f.listWith = &in
+	return f.page, f.pageErr
 }
 
 // refundResult adalah refund succeeded atas paymentInvoice, dengan alasan.

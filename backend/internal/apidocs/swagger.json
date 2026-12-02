@@ -930,6 +930,84 @@
                 }
             }
         },
+        "/merchant/refunds": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the caller's refunds, newest first, one page at a time. Failed refunds are included with their failure_code: they were attempted and sent as refund.failed webhooks, but no money moved.\nTo get the next page, send next_cursor from the previous page as cursor. next_cursor is null on the last page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "List refunds (dashboard)",
+                "parameters": [
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Refunds per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page; omit for the first page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/MerchantRefundPage"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/payments": {
             "post": {
                 "security": [
@@ -2429,6 +2507,107 @@
                 "updated_at": {
                     "type": "string",
                     "format": "date-time"
+                }
+            }
+        },
+        "MerchantRefund": {
+            "type": "object",
+            "required": [
+                "amount",
+                "currency",
+                "failure_code",
+                "merchant_id",
+                "payment_description",
+                "payment_id",
+                "processed_at",
+                "reason",
+                "reference_id",
+                "refund_id",
+                "status"
+            ],
+            "properties": {
+                "amount": {
+                    "description": "Amount selalu sama dengan amount invoice: refund selalu penuh.",
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "failure_code": {
+                    "description": "FailureCode null untuk refund succeeded.",
+                    "type": "string",
+                    "enum": [
+                        "insufficient_merchant_balance",
+                        "wallet_balance_limit"
+                    ],
+                    "x-nullable": true
+                },
+                "merchant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "payment_description": {
+                    "description": "PaymentDescription null bila invoice dibuat tanpa deskripsi.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "Kopi susu 2 gelas"
+                },
+                "payment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "processed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "reason": {
+                    "description": "Reason null bila merchant tidak mengisinya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "Barang rusak saat diterima"
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "refund_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "succeeded",
+                        "failed"
+                    ],
+                    "example": "succeeded"
+                }
+            }
+        },
+        "MerchantRefundPage": {
+            "type": "object",
+            "required": [
+                "data",
+                "next_cursor"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/MerchantRefund"
+                    }
+                },
+                "next_cursor": {
+                    "description": "NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "MjAyNi0xMi0wMlQwMzowMDowMC41Wl8wMTk2YjNmMi03YzFlLTdkNGEtOWUxZi0zYTViNmM3ZDhlOWY"
                 }
             }
         },

@@ -67,6 +67,13 @@ type RefundRequest struct {
 	ReferenceID uuid.UUID
 }
 
+// MerchantRefund adalah satu baris riwayat refund di dashboard merchant.
+type MerchantRefund struct {
+	Refund Refund
+	// PaymentDescription adalah deskripsi invoice yang di-refund; nil bila invoice tanpa deskripsi.
+	PaymentDescription *string
+}
+
 // RefundRepository menyimpan refund.
 type RefundRepository interface {
 	// RefundPayment mencoba me-refund penuh invoice req.PaymentRequestID dalam satu transaction,
@@ -83,4 +90,8 @@ type RefundRepository interface {
 	//   - ErrPaymentRequestNotRefundable: invoice belum dibayar (pending atau expired).
 	//   - ErrMerchantInactive: akun merchant sudah dinonaktifkan.
 	RefundPayment(ctx context.Context, req RefundRequest) (Refund, error)
+
+	// ListMerchantRefunds membaca satu halaman refund milik merchantID, succeeded dan failed, terbaru
+	// lebih dulu (created_at lalu id, menurun), beserta deskripsi invoice masing-masing. Tanpa lock.
+	ListMerchantRefunds(ctx context.Context, merchantID uuid.UUID, page PageFilter) ([]MerchantRefund, error)
 }

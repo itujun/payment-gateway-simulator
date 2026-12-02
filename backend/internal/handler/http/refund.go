@@ -18,6 +18,7 @@ import (
 // RefundService adalah method usecase refund yang dipakai handler.
 type RefundService interface {
 	Create(ctx context.Context, in refund.CreateInput) (domain.Refund, error)
+	ListForMerchant(ctx context.Context, in refund.ListForMerchantInput) (refund.MerchantRefundPage, error)
 }
 
 // createRefundRequest berisi alasan refund yang opsional; body boleh tidak dikirim sama sekali.
@@ -60,6 +61,38 @@ func newRefundResponse(r domain.Refund) refundResponse {
 		response.FailureCode = new(string(*r.FailureCode))
 	}
 	return response
+}
+
+// merchantRefundResponse adalah satu refund di riwayat dashboard merchant: bentuk yang sama dengan
+// response create refund dan webhook refund.*, ditambah deskripsi invoice supaya dashboard bisa
+// menampilkan refund tanpa memuat invoice-nya satu per satu.
+type merchantRefundResponse struct {
+	refundResponse
+	// PaymentDescription null bila invoice dibuat tanpa deskripsi.
+	PaymentDescription *string `json:"payment_description" extensions:"x-nullable" example:"Kopi susu 2 gelas"`
+} //	@name	MerchantRefund
+
+// merchantRefundPageResponse adalah satu halaman riwayat refund merchant, terbaru lebih dulu.
+type merchantRefundPageResponse struct {
+	// Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.
+	Data []merchantRefundResponse `json:"data"`
+	// NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.
+	NextCursor *string `json:"next_cursor" extensions:"x-nullable" example:"MjAyNi0xMi0wMlQwMzowMDowMC41Wl8wMTk2YjNmMi03YzFlLTdkNGEtOWUxZi0zYTViNmM3ZDhlOWY"`
+} //	@name	MerchantRefundPage
+
+func newMerchantRefundPageResponse(page refund.MerchantRefundPage) merchantRefundPageResponse {
+	data := make([]merchantRefundResponse, len(page.Refunds))
+	for i, row := range page.Refunds {
+		data[i] = merchantRefundResponse{
+			refundResponse:     newRefundResponse(row.Refund),
+			PaymentDescription: row.PaymentDescription,
+		}
+	}
+	res := merchantRefundPageResponse{Data: data}
+	if page.NextCursor != "" {
+		res.NextCursor = &page.NextCursor
+	}
+	return res
 }
 
 type refundHandler struct {
@@ -171,6 +204,54 @@ func (h *refundHandler) createRefund(c *gin.Context) {
 	// yang sama, tanpa mencoba lagi.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, newRefundResponse(result))
+}
+
+// listForMerchant menangani GET /api/v1/merchant/refunds: riwayat refund merchant pemilik access
+// token, satu halaman per request, termasuk refund yang gagal (PRD US5.4).
+//
+//	@Summary		List refunds (dashboard)
+//	@Description	Returns the caller's refunds, newest first, one page at a time. Failed refunds are included with their failure_code: they were attempted and sent as refund.failed webhooks, but no money moved.
+//	@Description	To get the next page, send next_cursor from the previous page as cursor. next_cursor is null on the last page.
+//	@Tags			merchant
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			limit	query		integer	false	"Refunds per page"	minimum(1)	maximum(100)	default(20)
+//	@Param			cursor	query		string	false	"next_cursor from the previous page; omit for the first page"
+//	@Success		200		{object}	merchantRefundPageResponse
+//	@Failure		400		{object}	apierror.Response	"VALIDATION_ERROR"
+//	@Failure		401		{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403		{object}	apierror.Response	"FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/merchant/refunds [get]
+func (h *refundHandler) listForMerchant(c *gin.Context) {
+	ctx := c.Request.Context()
+	claims, ok := middleware.ClaimsFrom(c)
+	if !ok {
+		// Bug penyusunan route, bukan kesalahan client: Auth belum dipasang.
+		logger.FromContext(ctx).Error("list merchant refunds used without Auth")
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	// Query lain (mis. merchant_id) diabaikan: pemilik riwayat selalu dari access token.
+	page, err := h.refunds.ListForMerchant(ctx, refund.ListForMerchantInput{
+		MerchantUserID: claims.UserID,
+		Limit:          c.Query("limit"),
+		Cursor:         c.Query("cursor"),
+	})
+	if err != nil {
+		if writePageError(c, err) {
+			return
+		}
+		writeMerchantAccountError(c, err, "list merchant refunds failed")
+		return
+	}
+
+	// Riwayat bertambah setiap refund baru: jangan disimpan di cache.
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, newMerchantRefundPageResponse(page))
 }
 
 // writeRefundError memetakan error refund ke response. Tidak ada refund yang tercatat untuk

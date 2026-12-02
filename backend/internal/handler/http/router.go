@@ -213,6 +213,8 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	refundIdempotency := middleware.Idempotency(deps.Idempotency, endpointRefundCreate, middleware.ByUser)
 	merchantRoutes.POST("/payments/:id/refund", refundLimit, refundIdempotency, refundHandler.createFromDashboard)
 	paymentAPI.POST("/payments/:id/refund", refundLimit, refundIdempotency, refundHandler.create)
+	// Riwayat refund hanya di dashboard (JWT), seperti daftar invoice: hanya membaca.
+	merchantRoutes.GET("/refunds", limit(ruleUserRead, middleware.ByUser), refundHandler.listForMerchant)
 
 	return router, nil
 }

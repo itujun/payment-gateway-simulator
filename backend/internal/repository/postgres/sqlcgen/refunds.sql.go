@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -78,4 +79,70 @@ func (q *Queries) GetRefundByReferenceID(ctx context.Context, referenceID uuid.U
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listMerchantRefunds = `-- name: ListMerchantRefunds :many
+SELECT r.id, r.payment_request_id, r.merchant_id, r.amount, r.status, r.reason, r.failure_code, r.reference_id, r.created_at, p.description AS payment_description
+FROM refunds AS r
+JOIN payment_requests AS p ON p.id = r.payment_request_id
+WHERE r.merchant_id = $1
+  AND r.created_at <= COALESCE($2::timestamptz, 'infinity')
+  AND (r.created_at, r.id) < (
+      COALESCE($2::timestamptz, 'infinity'),
+      COALESCE($3::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $4
+`
+
+type ListMerchantRefundsParams struct {
+	MerchantID      uuid.UUID
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListMerchantRefundsRow struct {
+	Refund             Refund
+	PaymentDescription *string
+}
+
+// Riwayat refund dashboard merchant (T2.16c): satu halaman refund milik satu merchant, succeeded dan
+// failed, terbaru lebih dulu, beserta deskripsi invoice-nya. Keyset sama dengan daftar invoice: baris
+// pertama memberi index idx_refunds_merchant_id batas atas, baris kedua memutus seri created_at lewat id.
+// Invoice dibaca lewat primary key, sekali per refund di halaman ini.
+func (q *Queries) ListMerchantRefunds(ctx context.Context, arg ListMerchantRefundsParams) ([]ListMerchantRefundsRow, error) {
+	rows, err := q.db.Query(ctx, listMerchantRefunds,
+		arg.MerchantID,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMerchantRefundsRow
+	for rows.Next() {
+		var i ListMerchantRefundsRow
+		if err := rows.Scan(
+			&i.Refund.ID,
+			&i.Refund.PaymentRequestID,
+			&i.Refund.MerchantID,
+			&i.Refund.Amount,
+			&i.Refund.Status,
+			&i.Refund.Reason,
+			&i.Refund.FailureCode,
+			&i.Refund.ReferenceID,
+			&i.Refund.CreatedAt,
+			&i.PaymentDescription,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

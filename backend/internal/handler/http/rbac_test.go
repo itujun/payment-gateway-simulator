@@ -125,6 +125,7 @@ var routePolicy = map[string]policy{
 		limits:      limited("refund-create-user"),
 		idempotency: "refund-create",
 	},
+	"GET /api/v1/merchant/refunds": {roles: merchantOnly, limits: limited("user-read")},
 }
 
 // testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.

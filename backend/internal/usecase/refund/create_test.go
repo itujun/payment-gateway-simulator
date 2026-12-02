@@ -38,16 +38,31 @@ func (f *fakeMerchants) UpdateMerchantCallbackURL(context.Context, uuid.UUID, st
 }
 
 // fakeRefunds mengembalikan result atau err dan mencatat permintaannya; req nil berarti
-// repository tidak pernah dipanggil.
+// repository tidak pernah dipanggil. Daftar refund memakai listResult, listErr, dan listCall.
 type fakeRefunds struct {
 	result domain.Refund
 	err    error
 	req    *domain.RefundRequest
+
+	listResult []domain.MerchantRefund
+	listErr    error
+	listCall   *listCall
+}
+
+// listCall adalah argumen ListMerchantRefunds yang diterima fake.
+type listCall struct {
+	merchantID uuid.UUID
+	page       domain.PageFilter
 }
 
 func (f *fakeRefunds) RefundPayment(_ context.Context, req domain.RefundRequest) (domain.Refund, error) {
 	f.req = &req
 	return f.result, f.err
+}
+
+func (f *fakeRefunds) ListMerchantRefunds(_ context.Context, merchantID uuid.UUID, page domain.PageFilter) ([]domain.MerchantRefund, error) {
+	f.listCall = &listCall{merchantID: merchantID, page: page}
+	return f.listResult, f.listErr
 }
 
 type countingNotifier struct{ n int }
