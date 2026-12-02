@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: compile binary. Versi Go sama dengan go directive di go.mod.
-FROM golang:1.27.3-alpine AS build
+FROM golang:1.27.4-alpine AS build
 WORKDIR /src
 
 # go.mod dan go.sum disalin lebih dulu, jadi layer download hanya diulang bila dependency berubah.
