@@ -35,6 +35,10 @@ const endpointPaymentCreate = "payment-create"
 // ikut membentuk reference_id di ledger, jadi tidak boleh diganti setelah dipakai.
 const endpointPaymentCheckout = "payment-checkout"
 
+// endpointRefundCreate dipakai kedua pintu refund (API key dan dashboard), seperti create payment.
+// Ikut membentuk reference_id refund, jadi tidak boleh diganti setelah dipakai.
+const endpointRefundCreate = "refund-create"
+
 // Dependencies adalah semua yang dibutuhkan route API, dirangkai di main.
 type Dependencies struct {
 	ReadinessChecks []ReadinessCheck
@@ -42,6 +46,7 @@ type Dependencies struct {
 	Wallet          WalletService
 	Merchant        MerchantService
 	Payment         PaymentService
+	Refund          RefundService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
 	// APIKeys mencari merchant pemilik API key di route Payment API. Di production diisi
@@ -195,6 +200,15 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		middleware.Idempotency(deps.Idempotency, endpointPaymentCheckout, middleware.ByUser),
 		paymentHandler.pay,
 	)
+
+	// Refund punya dua pintu seperti create payment, dengan rule rate limit dan endpoint Idempotency
+	// bersama. ID invoice ikut sidik jari Idempotency, jadi key yang sama untuk invoice lain dijawab
+	// 422, bukan replay.
+	refundHandler := &refundHandler{refunds: deps.Refund}
+	refundLimit := limit(ruleRefundCreateUser, middleware.ByUser)
+	refundIdempotency := middleware.Idempotency(deps.Idempotency, endpointRefundCreate, middleware.ByUser)
+	merchantRoutes.POST("/payments/:id/refund", refundLimit, refundIdempotency, refundHandler.createFromDashboard)
+	paymentAPI.POST("/payments/:id/refund", refundLimit, refundIdempotency, refundHandler.create)
 
 	return router, nil
 }

@@ -588,6 +588,143 @@ const docTemplate = `{
                 }
             }
         },
+        "/merchant/payments/{id}/refund": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Same as POST /payments/{id}/refund, for the merchant dashboard: authenticated with the access token instead of the API key.\nShares its rate limit and Idempotency-Key records with POST /payments/{id}/refund.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Refund a paid payment request (dashboard)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Payment request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique per refund intent, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional reason, up to 255 characters",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CreateRefundRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/Refund"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "PAYMENT_NOT_FOUND",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "PAYMENT_ALREADY_REFUNDED or IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying (IDEMPOTENCY_IN_PROGRESS only)"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "PAYMENT_NOT_REFUNDABLE or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/payments": {
             "post": {
                 "security": [
@@ -878,6 +1015,143 @@ const docTemplate = `{
                     },
                     "422": {
                         "description": "PAYMENT_EXPIRED, INSUFFICIENT_BALANCE, MERCHANT_INACTIVE, BALANCE_LIMIT_EXCEEDED or IDEMPOTENCY_KEY_REUSED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "SERVICE_UNAVAILABLE (idempotency store is down)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/payments/{id}/refund": {
+            "post": {
+                "security": [
+                    {
+                        "APIKeyAuth": []
+                    }
+                ],
+                "description": "Refunds the full amount of a paid invoice in one database transaction: the merchant's balance is debited and the payer's wallet is credited. The request body is optional.\nEvery attempted refund returns 201 and is sent as a webhook: status succeeded, or failed with failure_code (insufficient_merchant_balance, wallet_balance_limit) when no money could move. A failed refund keeps the invoice paid, so it can be retried with a new Idempotency-Key.\nAn invoice of another merchant is answered like one that does not exist (404).\nShares its rate limit and Idempotency-Key records with POST /merchant/payments/{id}/refund.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Refund a paid payment request (Payment API)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Payment request ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique per refund intent, e.g. a UUID; reuse it only to retry the same request",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional reason, up to 255 characters",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CreateRefundRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/Refund"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true when the response is replayed from an earlier request"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST, VALIDATION_ERROR, IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED (missing or invalid API key)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "PAYMENT_NOT_FOUND",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "PAYMENT_ALREADY_REFUNDED or IDEMPOTENCY_IN_PROGRESS",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying (IDEMPOTENCY_IN_PROGRESS only)"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "PAYMENT_NOT_REFUNDABLE or IDEMPOTENCY_KEY_REUSED",
                         "schema": {
                             "$ref": "#/definitions/ErrorResponse"
                         }
@@ -1678,6 +1952,16 @@ const docTemplate = `{
                 }
             }
         },
+        "CreateRefundRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "example": "Barang rusak saat diterima"
+                }
+            }
+        },
         "ErrorDetail": {
             "type": "object",
             "required": [
@@ -1852,6 +2136,78 @@ const docTemplate = `{
                         "pending"
                     ],
                     "example": "pending"
+                }
+            }
+        },
+        "Refund": {
+            "type": "object",
+            "required": [
+                "amount",
+                "currency",
+                "failure_code",
+                "merchant_id",
+                "payment_id",
+                "processed_at",
+                "reason",
+                "reference_id",
+                "refund_id",
+                "status"
+            ],
+            "properties": {
+                "amount": {
+                    "description": "Amount selalu sama dengan amount invoice: refund selalu penuh.",
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "failure_code": {
+                    "description": "FailureCode null untuk refund succeeded.",
+                    "type": "string",
+                    "enum": [
+                        "insufficient_merchant_balance",
+                        "wallet_balance_limit"
+                    ],
+                    "x-nullable": true
+                },
+                "merchant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "payment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "processed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "reason": {
+                    "description": "Reason null bila merchant tidak mengisinya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "Barang rusak saat diterima"
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "refund_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "succeeded",
+                        "failed"
+                    ],
+                    "example": "succeeded"
                 }
             }
         },

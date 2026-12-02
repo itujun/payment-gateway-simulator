@@ -48,4 +48,8 @@ var (
 	// dengan transfer, jadi jatahnya sama: 20 per menit per user (angka PaySim). Retry dengan
 	// Idempotency-Key yang sama ikut menghitung, karena rate limit diperiksa lebih dulu.
 	ruleCheckoutUser = ratelimit.Rule{Name: "checkout-user", Limit: 20, Period: time.Minute}
+	// Refund mengunci tiga baris dan memindahkan uang seperti checkout, tetapi satu merchant bisa
+	// me-refund banyak invoice sekaligus (mis. pesanan batal massal), jadi jatahnya 30 per menit per
+	// akun merchant (angka PaySim), dipakai bersama oleh Payment API dan dashboard.
+	ruleRefundCreateUser = ratelimit.Rule{Name: "refund-create-user", Limit: 30, Period: time.Minute}
 )

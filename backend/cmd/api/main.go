@@ -30,6 +30,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/refund"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/webhook"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/worker"
@@ -112,7 +113,8 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 
 	walletRepo := postgres.NewWalletRepository(pool)
 	merchantRepo := postgres.NewMerchantRepository(pool)
-	// webhookWake dibunyikan checkout yang berhasil, supaya worker webhook langsung mengirim.
+	// webhookWake dibunyikan checkout yang berhasil dan refund yang tercatat, supaya worker webhook
+	// langsung mengirim.
 	webhookWake := worker.NewSignal()
 	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
 		payment.Config{
@@ -145,6 +147,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Wallet:               wallet.NewService(walletRepo),
 		Merchant:             merchant.NewService(merchantRepo, issuer),
 		Payment:              paymentService,
+		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		APIKeys:              merchantRepo,

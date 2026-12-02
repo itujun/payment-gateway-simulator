@@ -27,6 +27,8 @@ const (
 	codePaymentAlreadyPaid  = "PAYMENT_ALREADY_PAID"
 	codePaymentExpired      = "PAYMENT_EXPIRED"
 	codeMerchantInactive    = "MERCHANT_INACTIVE"
+	codePaymentRefunded     = "PAYMENT_ALREADY_REFUNDED"
+	codeNotRefundable       = "PAYMENT_NOT_REFUNDABLE"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge
@@ -51,7 +53,7 @@ const messageInvalidMoney = `Nominal harus angka rupiah tanpa tanda dan pemisah 
 const messageInvalidTopupAmount = "Nominal top-up harus rupiah utuh antara Rp10.000 dan Rp10.000.000"
 
 // messagePaymentNotFound dipakai route yang membaca invoice lewat ID di path (halaman bayar,
-// checkout T2.4).
+// checkout T2.4, refund T2.10).
 const messagePaymentNotFound = "Payment request tidak ditemukan"
 
 // messageSessionExpired sengaja sama untuk cookie kosong, token tidak dikenal, kedaluwarsa,

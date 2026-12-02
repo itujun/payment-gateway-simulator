@@ -109,6 +109,18 @@ var routePolicy = map[string]policy{
 		limits:      limited("checkout-user"),
 		idempotency: "payment-checkout",
 	},
+	// Dua pintu refund: rule dan endpoint sama, seperti create payment.
+	"POST /api/v1/payments/:id/refund": {
+		roles:       merchantOnly,
+		apiKey:      true,
+		limits:      limited("refund-create-user"),
+		idempotency: "refund-create",
+	},
+	"POST /api/v1/merchant/payments/:id/refund": {
+		roles:       merchantOnly,
+		limits:      limited("refund-create-user"),
+		idempotency: "refund-create",
+	},
 }
 
 // testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.
@@ -383,6 +395,7 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 		Wallet:               &fakeWalletService{},
 		Merchant:             &fakeMerchantService{},
 		Payment:              &fakePaymentService{},
+		Refund:               &fakeRefundService{},
 		AccessTokens:         tokens,
 		APIKeys:              fakeAPIKeys{},
 		RateLimiter:          limiter,
