@@ -415,6 +415,8 @@ CREATE TABLE webhook_logs (
 CREATE INDEX idx_webhook_logs_due ON webhook_logs(next_retry_at) WHERE status IN ('pending', 'retrying');
 -- Untuk daftar webhook per merchant, terbaru lebih dulu (dashboard merchant).
 CREATE INDEX idx_webhook_logs_merchant_id ON webhook_logs(merchant_id, created_at DESC);
+-- Event terbaru per invoice di daftar invoice dashboard merchant (migration 000012, T2.16b-1).
+CREATE INDEX idx_webhook_logs_payment_request ON webhook_logs(payment_request_id, created_at DESC, id DESC);
 -- Satu invoice paling banyak punya satu event payment.succeeded, walaupun kode aplikasi salah.
 -- Event refund tidak dibatasi di sini (refund yang gagal boleh dicoba lagi).
 CREATE UNIQUE INDEX uq_webhook_logs_payment_succeeded
@@ -488,6 +490,7 @@ Mengikuti dependency foreign key, sesuai konvensi `golang-migrate`. Nomor 1-10 s
 9. `000009_create_payment_requests` (T2.1, sekaligus `ALTER TABLE transactions ADD COLUMN payment_request_id` + CHECK + UNIQUE parsial)
 10. `000010_create_webhook_logs` (T2.7a; dikerjakan sebelum refund, seperti PaySim)
 11. `000011_create_refunds` (T2.9)
+12. `000012_add_webhook_logs_payment_request_index` (T2.16b-1)
 
 ## 8. Langkah Selanjutnya
 
