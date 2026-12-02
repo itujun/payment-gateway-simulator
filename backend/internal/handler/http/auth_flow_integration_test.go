@@ -22,6 +22,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/refund"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -172,9 +173,10 @@ func TestAuthFlow_Merchant(t *testing.T) {
 	}
 }
 
-// authFlow merakit lapisan yang sama dengan main.go (auth, wallet, dan store idempotency) di atas
-// PostgreSQL testdb dan Redis testredis. Hanya rate limiter yang diganti allowAll: jatah per IP akan
-// habis di tengah alur. Key Redis tiap test tidak bertabrakan karena berisi user ID yang acak.
+// authFlow merakit lapisan yang sama dengan main.go (auth, wallet, payment, refund, dan store
+// idempotency) di atas PostgreSQL testdb dan Redis testredis. Hanya rate limiter yang diganti
+// allowAll: jatah per IP akan habis di tengah alur. Key Redis tiap test tidak bertabrakan karena
+// berisi user ID yang acak.
 type authFlow struct {
 	t      *testing.T
 	router http.Handler
@@ -211,6 +213,8 @@ func newAuthFlow(t *testing.T) authFlow {
 		Merchant: merchant.NewService(merchants, issuer),
 		Payment: payment.NewService(merchants, postgres.NewPaymentRequestRepository(pool),
 			payment.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
+		// Tanpa notifier: test alur tidak menjalankan worker webhook, event cukup dicek di outbox.
+		Refund:       refund.NewService(merchants, postgres.NewRefundRepository(pool), nil),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		APIKeys:      merchants,
