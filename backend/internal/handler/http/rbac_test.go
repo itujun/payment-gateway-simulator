@@ -53,6 +53,7 @@ func exemptLimit(reason string) limitPolicy { return limitPolicy{exemptReason: r
 var (
 	allRoles     = []domain.Role{domain.RoleUser, domain.RoleMerchant, domain.RoleAdmin}
 	merchantOnly = []domain.Role{domain.RoleMerchant}
+	adminOnly    = []domain.Role{domain.RoleAdmin}
 )
 
 // routePolicy adalah daftar resmi aturan setiap route. Setiap route di router wajib ada di sini:
@@ -126,6 +127,8 @@ var routePolicy = map[string]policy{
 		idempotency: "refund-create",
 	},
 	"GET /api/v1/merchant/refunds": {roles: merchantOnly, limits: limited("user-read")},
+
+	"GET /api/v1/admin/users": {roles: adminOnly, limits: limited("user-read")},
 }
 
 // testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.
@@ -401,6 +404,7 @@ func newPolicyRouterWith(t *testing.T, tokens *token.Manager, limiter middleware
 		Merchant:             &fakeMerchantService{},
 		Payment:              &fakePaymentService{},
 		Refund:               &fakeRefundService{},
+		Admin:                &fakeAdminService{},
 		AccessTokens:         tokens,
 		APIKeys:              fakeAPIKeys{},
 		RateLimiter:          limiter,

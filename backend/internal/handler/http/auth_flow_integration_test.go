@@ -18,6 +18,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testredis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/admin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
@@ -197,8 +198,9 @@ func newAuthFlow(t *testing.T) authFlow {
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
+	users := postgres.NewUserRepository(pool)
 	service := auth.NewService(
-		postgres.NewUserRepository(pool),
+		users,
 		postgres.NewRefreshTokenRepository(pool),
 		password.Hasher{},
 		issuer,
@@ -215,6 +217,7 @@ func newAuthFlow(t *testing.T) authFlow {
 			payment.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
 		// Tanpa notifier: test alur tidak menjalankan worker webhook, event cukup dicek di outbox.
 		Refund:       refund.NewService(merchants, postgres.NewRefundRepository(pool), nil),
+		Admin:        admin.NewService(users, users),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		APIKeys:      merchants,

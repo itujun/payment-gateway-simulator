@@ -15,6 +15,102 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/admin/users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns every account of the platform, newest first, one page at a time, with the wallet of a user or the merchant profile of a merchant. Disabled accounts are included.\nq matches part of the email, case-insensitive; % and _ are matched literally. To get the next page, send next_cursor from the previous page as cursor, with the same role and q.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List accounts (admin)",
+                "parameters": [
+                    {
+                        "enum": [
+                            "user",
+                            "merchant",
+                            "admin"
+                        ],
+                        "type": "string",
+                        "description": "Only accounts with this role",
+                        "name": "role",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 254,
+                        "type": "string",
+                        "description": "Part of the email",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Accounts per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page; omit for the first page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminAccountPage"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not an admin account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
                 "description": "Returns a 15-minute access token in the body and sets the refresh token as an\nHttpOnly cookie (refresh_token, Path=/api/v1/auth, 7 days).",
@@ -2097,6 +2193,116 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "AdminAccount": {
+            "type": "object",
+            "required": [
+                "created_at",
+                "email",
+                "id",
+                "is_active",
+                "merchant",
+                "role",
+                "updated_at",
+                "wallet"
+            ],
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "budi@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "merchant": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AdminAccountMerchant"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "merchant",
+                        "admin"
+                    ]
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "wallet": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Wallet"
+                        }
+                    ],
+                    "x-nullable": true
+                }
+            }
+        },
+        "AdminAccountMerchant": {
+            "type": "object",
+            "required": [
+                "balance",
+                "business_name",
+                "currency",
+                "id"
+            ],
+            "properties": {
+                "balance": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "business_name": {
+                    "type": "string",
+                    "example": "TokoKopi"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "AdminAccountPage": {
+            "type": "object",
+            "required": [
+                "data",
+                "next_cursor"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AdminAccount"
+                    }
+                },
+                "next_cursor": {
+                    "description": "NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "MjAyNi0xMi0wMlQwMzowMDowMC41Wl8wMTk2YjNmMi03YzFlLTdkNGEtOWUxZi0zYTViNmM3ZDhlOWY"
+                }
+            }
+        },
         "CheckoutPayment": {
             "type": "object",
             "required": [

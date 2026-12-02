@@ -26,6 +26,7 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/redis"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/admin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
@@ -103,8 +104,9 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		return fmt.Errorf("create token manager: %w", err)
 	}
 
+	userRepo := postgres.NewUserRepository(pool)
 	authService := auth.NewService(
-		postgres.NewUserRepository(pool),
+		userRepo,
 		postgres.NewRefreshTokenRepository(pool),
 		password.Hasher{},
 		issuer,
@@ -148,6 +150,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Merchant:             merchant.NewService(merchantRepo, issuer, merchant.Config{Callback: callbackPolicy}),
 		Payment:              paymentService,
 		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
+		Admin:                admin.NewService(userRepo, userRepo),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		APIKeys:              merchantRepo,

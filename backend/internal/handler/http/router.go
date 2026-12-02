@@ -47,6 +47,7 @@ type Dependencies struct {
 	Merchant        MerchantService
 	Payment         PaymentService
 	Refund          RefundService
+	Admin           AdminService
 	// AccessTokens memeriksa access token di route yang wajib login. Di production diisi *token.Manager.
 	AccessTokens middleware.AccessTokenParser
 	// APIKeys mencari merchant pemilik API key di route Payment API. Di production diisi
@@ -215,6 +216,12 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	paymentAPI.POST("/payments/:id/refund", refundLimit, refundIdempotency, refundHandler.create)
 	// Riwayat refund hanya di dashboard (JWT), seperti daftar invoice: hanya membaca.
 	merchantRoutes.GET("/refunds", limit(ruleUserRead, middleware.ByUser), refundHandler.listForMerchant)
+
+	// Panel admin. Admin bukan superuser: route user dan merchant di atas tetap menolak role admin,
+	// dan route di grup ini hanya untuk role admin.
+	adminHandler := &adminHandler{admin: deps.Admin}
+	adminRoutes := protected.Group("/admin", middleware.RequireRole(domain.RoleAdmin))
+	adminRoutes.GET("/users", limit(ruleUserRead, middleware.ByUser), adminHandler.listAccounts)
 
 	return router, nil
 }

@@ -7,8 +7,10 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createUser = `-- name: CreateUser :one
@@ -78,6 +80,90 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listAccounts = `-- name: ListAccounts :many
+SELECT u.id, u.email, u.role, u.is_active, u.created_at, u.updated_at,
+    w.id AS wallet_id, w.balance AS wallet_balance,
+    m.id AS merchant_id, m.business_name AS merchant_business_name, m.balance AS merchant_balance
+FROM users AS u
+LEFT JOIN wallets AS w ON w.user_id = u.id
+LEFT JOIN merchants AS m ON m.user_id = u.id
+WHERE ($1::text IS NULL OR u.role = $1)
+  AND ($2::text IS NULL OR u.email LIKE $2 ESCAPE '\')
+  AND u.created_at <= COALESCE($3::timestamptz, 'infinity')
+  AND (u.created_at, u.id) < (
+      COALESCE($3::timestamptz, 'infinity'),
+      COALESCE($4::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT $5
+`
+
+type ListAccountsParams struct {
+	Role            *string
+	EmailPattern    *string
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListAccountsRow struct {
+	ID                   uuid.UUID
+	Email                string
+	Role                 string
+	IsActive             bool
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	WalletID             *uuid.UUID
+	WalletBalance        pgtype.Numeric
+	MerchantID           *uuid.UUID
+	MerchantBusinessName *string
+	MerchantBalance      pgtype.Numeric
+}
+
+// Daftar akun admin (T2.17b): satu halaman akun, terbaru lebih dulu, beserta wallet (role user) atau
+// profil merchant (role merchant); admin tidak punya keduanya, jadi kolomnya NULL lewat LEFT JOIN.
+// password_hash sengaja tidak dipilih. Filter role dan email_pattern NULL berarti tidak dibatasi.
+// email_pattern sudah berupa pola LIKE dari repository, dengan % dan _ milik client di-escape.
+// Keyset sama dengan daftar lain: baris pertama memberi idx_users_created_at batas atas, baris kedua
+// memutus seri created_at lewat id.
+func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ListAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listAccounts,
+		arg.Role,
+		arg.EmailPattern,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountsRow
+	for rows.Next() {
+		var i ListAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Role,
+			&i.IsActive,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.WalletID,
+			&i.WalletBalance,
+			&i.MerchantID,
+			&i.MerchantBusinessName,
+			&i.MerchantBalance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUserByID = `-- name: LockUserByID :one
