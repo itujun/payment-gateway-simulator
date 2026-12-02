@@ -21,6 +21,7 @@ type PaymentService interface {
 	Create(ctx context.Context, in payment.CreateInput) (domain.PaymentRequest, error)
 	GetCheckout(ctx context.Context, userID, paymentID uuid.UUID) (payment.CheckoutView, error)
 	Checkout(ctx context.Context, in payment.CheckoutInput) (domain.Checkout, error)
+	ListForMerchant(ctx context.Context, in payment.ListForMerchantInput) (payment.MerchantPaymentPage, error)
 }
 
 // checkoutPath adalah halaman bayar di frontend (Fase 3); checkout_url = PublicAppURL + checkoutPath + id.
@@ -68,10 +69,16 @@ func (h *paymentHandler) newPaymentRequestResponse(p domain.PaymentRequest) paym
 		ExpiresAt:   p.ExpiresAt,
 		CreatedAt:   p.CreatedAt,
 	}
-	if h.publicAppURL != "" {
-		response.CheckoutURL = new(h.publicAppURL + checkoutPath + p.ID.String())
-	}
+	response.CheckoutURL = h.checkoutURL(p.ID)
 	return response
+}
+
+// checkoutURL adalah halaman bayar invoice di frontend; nil bila PUBLIC_APP_URL tidak diisi.
+func (h *paymentHandler) checkoutURL(id uuid.UUID) *string {
+	if h.publicAppURL == "" {
+		return nil
+	}
+	return new(h.publicAppURL + checkoutPath + id.String())
 }
 
 type paymentHandler struct {
@@ -224,4 +231,119 @@ func writeCallbackURLError(c *gin.Context, err error) bool {
 		return false
 	}
 	return true
+}
+
+// webhookSummaryResponse adalah keadaan pengiriman event webhook terbaru sebuah invoice.
+type webhookSummaryResponse struct {
+	EventType string `json:"event_type" example:"payment.succeeded" enums:"payment.succeeded,refund.succeeded,refund.failed"`
+	Status    string `json:"status" example:"delivered" enums:"pending,retrying,delivered,failed"`
+	// AttemptCount adalah jumlah percobaan kirim sejauh ini; 0 berarti belum pernah dicoba.
+	AttemptCount int `json:"attempt_count" example:"1"`
+} //	@name	WebhookSummary
+
+// merchantPaymentResponse adalah satu invoice di dashboard merchant. merchant_id tidak dikirim:
+// semua invoice di daftar milik pemilik access token.
+type merchantPaymentResponse struct {
+	PaymentID   uuid.UUID `json:"payment_id" swaggertype:"string" format:"uuid"`
+	Amount      string    `json:"amount" example:"25000.50"`
+	Currency    string    `json:"currency" example:"IDR" enums:"IDR"`
+	Description *string   `json:"description" extensions:"x-nullable" example:"Kopi susu 2 gelas"`
+	CallbackURL string    `json:"callback_url" example:"https://toko.example/webhook"`
+	// Status efektif: pending yang sudah lewat expires_at dikirim expired.
+	Status    string     `json:"status" example:"paid" enums:"pending,paid,expired,refunded"`
+	ExpiresAt time.Time  `json:"expires_at" format:"date-time"`
+	PaidAt    *time.Time `json:"paid_at" extensions:"x-nullable" format:"date-time"`
+	CreatedAt time.Time  `json:"created_at" format:"date-time"`
+	// CheckoutURL null bila PUBLIC_APP_URL tidak diisi.
+	CheckoutURL *string `json:"checkout_url" extensions:"x-nullable" example:"https://paywaysim.example/pay/0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"`
+	// LatestWebhook adalah event webhook terbaru invoice ini; null bila belum pernah dibayar.
+	LatestWebhook *webhookSummaryResponse `json:"latest_webhook" extensions:"x-nullable"`
+} //	@name	MerchantPayment
+
+// merchantPaymentPageResponse adalah satu halaman invoice merchant, terbaru lebih dulu.
+type merchantPaymentPageResponse struct {
+	// Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.
+	Data []merchantPaymentResponse `json:"data"`
+	// NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.
+	NextCursor *string `json:"next_cursor" extensions:"x-nullable" example:"MjAyNi0xMi0wMlQwMzowMDowMC41Wl8wMTk2YjNmMi03YzFlLTdkNGEtOWUxZi0zYTViNmM3ZDhlOWY"`
+} //	@name	MerchantPaymentPage
+
+func (h *paymentHandler) newMerchantPaymentPageResponse(page payment.MerchantPaymentPage) merchantPaymentPageResponse {
+	data := make([]merchantPaymentResponse, len(page.Payments))
+	for i, row := range page.Payments {
+		p := row.Invoice
+		data[i] = merchantPaymentResponse{
+			PaymentID:   p.ID,
+			Amount:      p.Amount.String(),
+			Currency:    currencyIDR,
+			Description: p.Description,
+			CallbackURL: p.CallbackURL,
+			Status:      string(p.Status),
+			ExpiresAt:   p.ExpiresAt,
+			PaidAt:      p.PaidAt,
+			CreatedAt:   p.CreatedAt,
+			CheckoutURL: h.checkoutURL(p.ID),
+		}
+		if w := row.LatestWebhook; w != nil {
+			data[i].LatestWebhook = &webhookSummaryResponse{
+				EventType:    string(w.EventType),
+				Status:       string(w.Status),
+				AttemptCount: w.AttemptCount,
+			}
+		}
+	}
+	res := merchantPaymentPageResponse{Data: data}
+	if page.NextCursor != "" {
+		res.NextCursor = &page.NextCursor
+	}
+	return res
+}
+
+// listForMerchant menangani GET /api/v1/merchant/payments: invoice milik merchant pemilik access
+// token, satu halaman per request, beserta status webhook terbaru masing-masing.
+//
+//	@Summary		List payment requests (dashboard)
+//	@Description	Returns the caller's payment requests, newest first, one page at a time, with the delivery state of the latest webhook event of each.
+//	@Description	To get the next page, send next_cursor from the previous page as cursor. next_cursor is null on the last page.
+//	@Description	status is effective: a pending invoice past expires_at is returned as expired even before the expiry scanner marks it.
+//	@Tags			merchant
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			limit	query		integer	false	"Payment requests per page"	minimum(1)	maximum(100)	default(20)
+//	@Param			cursor	query		string	false	"next_cursor from the previous page; omit for the first page"
+//	@Success		200		{object}	merchantPaymentPageResponse
+//	@Failure		400		{object}	apierror.Response	"VALIDATION_ERROR"
+//	@Failure		401		{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403		{object}	apierror.Response	"FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED"
+//	@Failure		429		{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429		{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500		{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/merchant/payments [get]
+func (h *paymentHandler) listForMerchant(c *gin.Context) {
+	ctx := c.Request.Context()
+	claims, ok := middleware.ClaimsFrom(c)
+	if !ok {
+		// Bug penyusunan route, bukan kesalahan client: Auth belum dipasang.
+		logger.FromContext(ctx).Error("list merchant payments used without Auth")
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	// Query lain (mis. merchant_id) diabaikan: pemilik daftar selalu dari access token.
+	page, err := h.payments.ListForMerchant(ctx, payment.ListForMerchantInput{
+		MerchantUserID: claims.UserID,
+		Limit:          c.Query("limit"),
+		Cursor:         c.Query("cursor"),
+	})
+	if err != nil {
+		if writePageError(c, err) {
+			return
+		}
+		writeMerchantAccountError(c, err, "list merchant payments failed")
+		return
+	}
+
+	// Status invoice berubah (dibayar, kedaluwarsa, di-refund): jangan disimpan di cache.
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, h.newMerchantPaymentPageResponse(page))
 }

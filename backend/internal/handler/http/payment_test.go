@@ -32,6 +32,10 @@ type fakePaymentService struct {
 	paid    domain.Checkout
 	payErr  error
 	payWith *payment.CheckoutInput
+
+	page     payment.MerchantPaymentPage
+	pageErr  error
+	listWith *payment.ListForMerchantInput
 }
 
 // checkoutCall adalah argumen GetCheckout yang diterima fake.
@@ -47,6 +51,11 @@ func (f *fakePaymentService) Create(_ context.Context, in payment.CreateInput) (
 func (f *fakePaymentService) GetCheckout(_ context.Context, userID, paymentID uuid.UUID) (payment.CheckoutView, error) {
 	f.checkout = &checkoutCall{userID: userID, paymentID: paymentID}
 	return f.view, f.viewErr
+}
+
+func (f *fakePaymentService) ListForMerchant(_ context.Context, in payment.ListForMerchantInput) (payment.MerchantPaymentPage, error) {
+	f.listWith = &in
+	return f.page, f.pageErr
 }
 
 func (f *fakePaymentService) Checkout(_ context.Context, in payment.CheckoutInput) (domain.Checkout, error) {

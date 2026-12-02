@@ -61,6 +61,17 @@ type fakePayments struct {
 	checkoutResult domain.Checkout
 	checkoutErr    error
 	checkoutReq    *domain.CheckoutRequest
+
+	// listResult dan listErr dikembalikan ListMerchantPaymentRequests; listCall mencatat argumennya
+	// (nil = repository tidak dipanggil).
+	listResult []domain.MerchantPaymentRequest
+	listErr    error
+	listCall   *listCall
+}
+
+type listCall struct {
+	merchantID uuid.UUID
+	page       domain.PageFilter
 }
 
 type expireCall struct {
@@ -101,8 +112,9 @@ func (f *fakePayments) GetPaymentRequestForCheckout(_ context.Context, id uuid.U
 	return f.found, f.foundErr
 }
 
-func (f *fakePayments) ListMerchantPaymentRequests(context.Context, uuid.UUID, domain.PageFilter) ([]domain.MerchantPaymentRequest, error) {
-	return nil, errors.New("not used yet")
+func (f *fakePayments) ListMerchantPaymentRequests(_ context.Context, merchantID uuid.UUID, page domain.PageFilter) ([]domain.MerchantPaymentRequest, error) {
+	f.listCall = &listCall{merchantID: merchantID, page: page}
+	return f.listResult, f.listErr
 }
 
 func (f *fakePayments) Checkout(_ context.Context, req domain.CheckoutRequest) (domain.Checkout, error) {

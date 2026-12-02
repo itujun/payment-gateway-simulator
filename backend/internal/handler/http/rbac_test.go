@@ -100,6 +100,7 @@ var routePolicy = map[string]policy{
 		limits:      limited("payment-create-user"),
 		idempotency: "payment-create",
 	},
+	"GET /api/v1/merchant/payments": {roles: merchantOnly, limits: limited("user-read")},
 	"POST /api/v1/merchant/payments": {
 		roles:       merchantOnly,
 		limits:      limited("payment-create-user"),

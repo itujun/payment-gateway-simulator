@@ -126,6 +126,9 @@ func (h *walletHandler) listTransactions(c *gin.Context) {
 // writeHistoryError memetakan error usecase riwayat ke response. Setiap filter yang salah punya
 // pesan sendiri, supaya client tahu query mana yang harus diperbaiki.
 func writeHistoryError(c *gin.Context, err error) {
+	if writePageError(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, domain.ErrInvalidTransactionType):
 		writeError(c, http.StatusBadRequest, codeValidationError,
@@ -133,10 +136,6 @@ func writeHistoryError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidTimeRange):
 		writeError(c, http.StatusBadRequest, codeValidationError,
 			`from dan to harus timestamp RFC3339 dengan zona waktu, mis. "2026-11-01T00:00:00+07:00" (tanda + dikirim sebagai %2B), dan from harus sebelum to`)
-	case errors.Is(err, domain.ErrInvalidPageLimit):
-		writeError(c, http.StatusBadRequest, codeValidationError, "limit harus bilangan bulat 1 sampai 100")
-	case errors.Is(err, domain.ErrInvalidCursor):
-		writeError(c, http.StatusBadRequest, codeValidationError, "cursor tidak valid, muat ulang dari halaman pertama")
 	case errors.Is(err, domain.ErrUserInactive):
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 	case errors.Is(err, domain.ErrWalletNotFound):
@@ -146,4 +145,19 @@ func writeHistoryError(c *gin.Context, err error) {
 		logger.FromContext(c.Request.Context()).Error("list transactions failed", zap.Error(err))
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
+}
+
+// writePageError menulis 400 untuk limit atau cursor yang tidak sah (aturan keyset) dan mengembalikan
+// true. Dipakai semua daftar berhalaman, supaya pesannya sama. Hasil false berarti err bukan error
+// halaman dan belum ada yang ditulis.
+func writePageError(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, domain.ErrInvalidPageLimit):
+		writeError(c, http.StatusBadRequest, codeValidationError, "limit harus bilangan bulat 1 sampai 100")
+	case errors.Is(err, domain.ErrInvalidCursor):
+		writeError(c, http.StatusBadRequest, codeValidationError, "cursor tidak valid, muat ulang dari halaman pertama")
+	default:
+		return false
+	}
+	return true
 }

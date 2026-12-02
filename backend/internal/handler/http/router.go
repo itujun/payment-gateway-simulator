@@ -188,6 +188,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	paymentCreateLimit := limit(rulePaymentCreateUser, middleware.ByUser)
 	paymentCreateIdempotency := middleware.Idempotency(deps.Idempotency, endpointPaymentCreate, middleware.ByUser)
 	merchantRoutes.POST("/payments", paymentCreateLimit, paymentCreateIdempotency, paymentHandler.createFromDashboard)
+	merchantRoutes.GET("/payments", limit(ruleUserRead, middleware.ByUser), paymentHandler.listForMerchant)
 	// Route Payment API dipasang di grup ini, bukan di protected: yang diterima API key, bukan JWT.
 	// Tanpa RequireRole: APIKeyAuth selalu memasang role merchant.
 	paymentAPI := api.Group("", middleware.APIKeyAuth(deps.APIKeys))

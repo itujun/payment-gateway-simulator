@@ -30,9 +30,7 @@ func (s *Service) GetCheckout(ctx context.Context, userID, paymentID uuid.UUID) 
 		return CheckoutView{}, err
 	}
 	invoice := found.Invoice
-	if invoice.Status == domain.PaymentRequestPending && invoice.IsExpired(s.now()) {
-		invoice.Status = domain.PaymentRequestExpired
-	}
+	invoice.Status = invoice.StatusAt(s.now())
 	return CheckoutView{
 		Invoice:      invoice,
 		MerchantName: found.MerchantName,

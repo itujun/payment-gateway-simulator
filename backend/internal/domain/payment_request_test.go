@@ -32,6 +32,14 @@ func TestPaymentRequest_IsExpired(t *testing.T) {
 			if got := p.IsExpired(tt.now); got != tt.want {
 				t.Errorf("IsExpired(%v) with status %q = %v, want %v", tt.now, tt.status, got, tt.want)
 			}
+			// StatusAt mengikuti IsExpired: kedaluwarsa = expired, selain itu status apa adanya.
+			want := tt.status
+			if tt.want {
+				want = PaymentRequestExpired
+			}
+			if got := p.StatusAt(tt.now); got != want {
+				t.Errorf("StatusAt(%v) with status %q = %q, want %q", tt.now, tt.status, got, want)
+			}
 		})
 	}
 }

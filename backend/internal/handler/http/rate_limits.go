@@ -25,7 +25,7 @@ var (
 	// Bacaan biasa untuk akun yang login, dihitung per akun, bukan per IP.
 	// /me, /wallet, dan /wallet/transactions berbagi jatah ini: ketiganya dipanggil saat halaman
 	// wallet dibuka, lalu riwayat dimuat satu halaman per scroll. Bacaan dashboard merchant
-	// (/merchant/profile) memakai jatah yang sama, dihitung per akun merchant.
+	// (/merchant/profile, /merchant/payments) memakai jatah yang sama, dihitung per akun merchant.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
 	// Transfer mengunci dua baris wallet di database, jadi dibatasi per user (angka sama dengan
 	// PaySim). Retry dengan Idempotency-Key yang sama ikut menghabiskan jatah, karena dihitung

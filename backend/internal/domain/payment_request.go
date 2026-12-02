@@ -51,6 +51,16 @@ func (p PaymentRequest) IsExpired(now time.Time) bool {
 		(p.Status == PaymentRequestPending && !now.Before(p.ExpiresAt))
 }
 
+// StatusAt adalah status invoice yang berlaku pada now: pending yang sudah lewat batas dilaporkan
+// expired walau scanner auto-expire (T2.3) belum menandainya, supaya halaman bayar dan dashboard
+// merchant tidak menampilkan invoice yang pasti ditolak checkout sebagai masih bisa dibayar.
+func (p PaymentRequest) StatusAt(now time.Time) PaymentRequestStatus {
+	if p.IsExpired(now) {
+		return PaymentRequestExpired
+	}
+	return p.Status
+}
+
 // PaidBy melaporkan apakah invoice pernah dibayar oleh userID. Tetap true setelah refunded,
 // karena pembayarnya tidak berubah.
 func (p PaymentRequest) PaidBy(userID uuid.UUID) bool {
