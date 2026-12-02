@@ -234,3 +234,101 @@ func TestUpdateMerchantAPIKey_DatabaseDown(t *testing.T) {
 		t.Errorf("err = %v, want a database error", err)
 	}
 }
+
+func TestUpdateMerchantCallbackURL(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	users := postgres.NewUserRepository(pool)
+	user, created, err := users.CreateUserWithMerchant(t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	// Merchant lain memastikan UPDATE hanya mengenai baris milik userID.
+	other, _, err := users.CreateUserWithMerchant(t.Context(), "lain@example.com", "hash", newMerchant("lain"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+
+	// Dua kali: yang pertama mengisi callback NULL sejak register, yang kedua menggantinya.
+	for _, url := range []string{"https://toko.example/webhook", "https://toko.example/webhook-baru"} {
+		updated, err := repo.UpdateMerchantCallbackURL(t.Context(), user.ID, url)
+		if err != nil {
+			t.Fatalf("UpdateMerchantCallbackURL(%q): %v", url, err)
+		}
+		if updated.ID != created.ID || updated.CallbackURL == nil || *updated.CallbackURL != url ||
+			updated.APIKeyPrefix != created.APIKeyPrefix || updated.Balance != created.Balance {
+			t.Errorf("updated = %+v, want merchant %s with callback %q and nothing else changed", updated, created.ID, url)
+		}
+		if !updated.UpdatedAt.After(created.UpdatedAt) {
+			t.Errorf("updated_at = %v, want after %v", updated.UpdatedAt, created.UpdatedAt)
+		}
+		// Yang dikembalikan sama dengan yang tersimpan.
+		stored, err := repo.GetMerchantByUserID(t.Context(), user.ID)
+		if err != nil {
+			t.Fatalf("GetMerchantByUserID: %v", err)
+		}
+		if stored.CallbackURL == nil || *stored.CallbackURL != url || !stored.UpdatedAt.Equal(updated.UpdatedAt) {
+			t.Errorf("stored = %+v, want callback %q updated at %v", stored, url, updated.UpdatedAt)
+		}
+	}
+	untouched, err := repo.GetMerchantByUserID(t.Context(), other.ID)
+	if err != nil {
+		t.Fatalf("GetMerchantByUserID(other): %v", err)
+	}
+	if untouched.CallbackURL != nil {
+		t.Errorf("other merchant callback = %q, want still NULL", *untouched.CallbackURL)
+	}
+}
+
+func TestUpdateMerchantCallbackURL_Rejected(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	users := postgres.NewUserRepository(pool)
+	merchantUser, _, err := users.CreateUserWithMerchant(t.Context(), "toko@example.com", "hash", newMerchant("toko"))
+	if err != nil {
+		t.Fatalf("CreateUserWithMerchant: %v", err)
+	}
+	walletUser, err := users.CreateUserWithWallet(t.Context(), "budi@example.com", "hash")
+	if err != nil {
+		t.Fatalf("CreateUserWithWallet: %v", err)
+	}
+	if _, err := repo.UpdateMerchantCallbackURL(t.Context(), merchantUser.ID, "https://toko.example/lama"); err != nil {
+		t.Fatalf("UpdateMerchantCallbackURL: %v", err)
+	}
+
+	t.Run("user without merchant", func(t *testing.T) {
+		for _, userID := range []uuid.UUID{walletUser.ID, uuid.New()} {
+			got, err := repo.UpdateMerchantCallbackURL(t.Context(), userID, "https://toko.example/baru")
+			if !errors.Is(err, domain.ErrMerchantNotFound) || got.ID != uuid.Nil {
+				t.Errorf("user %s: merchant, err = %+v, %v, want empty, ErrMerchantNotFound", userID, got, err)
+			}
+		}
+	})
+
+	t.Run("inactive owner keeps the old callback", func(t *testing.T) {
+		exec(t, pool, "UPDATE users SET is_active = false WHERE id = $1", merchantUser.ID)
+		got, err := repo.UpdateMerchantCallbackURL(t.Context(), merchantUser.ID, "https://toko.example/baru")
+		if !errors.Is(err, domain.ErrUserInactive) || got.ID != uuid.Nil {
+			t.Errorf("merchant, err = %+v, %v, want empty, ErrUserInactive", got, err)
+		}
+		var callback string
+		err = pool.QueryRow(t.Context(), "SELECT callback_url FROM merchants WHERE user_id = $1", merchantUser.ID).Scan(&callback)
+		if err != nil {
+			t.Fatalf("read merchant: %v", err)
+		}
+		if callback != "https://toko.example/lama" {
+			t.Errorf("callback = %q, want the old one", callback)
+		}
+	})
+}
+
+func TestUpdateMerchantCallbackURL_DatabaseDown(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewMerchantRepository(pool)
+	pool.Close()
+
+	_, err := repo.UpdateMerchantCallbackURL(t.Context(), uuid.New(), "https://toko.example/webhook")
+	if err == nil || errors.Is(err, domain.ErrMerchantNotFound) {
+		t.Errorf("err = %v, want a database error", err)
+	}
+}

@@ -22,9 +22,10 @@ var (
 	// Logout jarang dipanggil, tapi menulis ke database dan tidak butuh login, jadi dihitung per IP.
 	// Rule sendiri, supaya jatah refresh yang habis tidak menghalangi logout.
 	ruleLogoutIP = ratelimit.Rule{Name: "logout-ip", Limit: 20, Period: time.Minute}
-	// Bacaan biasa untuk user yang login, dihitung per user, bukan per IP.
+	// Bacaan biasa untuk akun yang login, dihitung per akun, bukan per IP.
 	// /me, /wallet, dan /wallet/transactions berbagi jatah ini: ketiganya dipanggil saat halaman
-	// wallet dibuka, lalu riwayat dimuat satu halaman per scroll.
+	// wallet dibuka, lalu riwayat dimuat satu halaman per scroll. Bacaan dashboard merchant
+	// (/merchant/profile) memakai jatah yang sama, dihitung per akun merchant.
 	ruleUserRead = ratelimit.Rule{Name: "user-read", Limit: 60, Period: time.Minute}
 	// Transfer mengunci dua baris wallet di database, jadi dibatasi per user (angka sama dengan
 	// PaySim). Retry dengan Idempotency-Key yang sama ikut menghabiskan jatah, karena dihitung
@@ -40,6 +41,9 @@ var (
 	// Rotasi API key jarang dibutuhkan (key hilang atau bocor), dan setiap rotasi mematikan key yang
 	// sedang dipakai server merchant. Jatah ketat per user ini angka PaySim.
 	ruleAPIKeyRotateUser = ratelimit.Rule{Name: "api-key-rotate-user", Limit: 5, Period: time.Hour}
+	// Ubah callback default jarang dilakukan (saat integrasi atau pindah server), jadi 30 per jam per
+	// akun merchant sudah longgar (angka PaySim).
+	ruleMerchantSettingsUser = ratelimit.Rule{Name: "merchant-settings-user", Limit: 30, Period: time.Hour}
 	// Create payment request menulis satu baris invoice per request. Dihitung per akun merchant
 	// (ByUser), dan dipakai bersama oleh Payment API (API key) dan dashboard (JWT): pindah pintu
 	// tidak menambah jatah. Angka PaySim.

@@ -35,6 +35,10 @@ func (f *fakeMerchants) UpdateMerchantAPIKey(context.Context, uuid.UUID, string,
 	return errors.New("not used by the payment usecase")
 }
 
+func (f *fakeMerchants) UpdateMerchantCallbackURL(context.Context, uuid.UUID, string) (domain.Merchant, error) {
+	return domain.Merchant{}, errors.New("not used by the payment usecase")
+}
+
 // fakePayments mencatat draft yang diterima; draft nil berarti invoice tidak pernah disimpan.
 type fakePayments struct {
 	draft *domain.PaymentRequestDraft

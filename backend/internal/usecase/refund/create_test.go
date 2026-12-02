@@ -33,6 +33,10 @@ func (f *fakeMerchants) UpdateMerchantAPIKey(context.Context, uuid.UUID, string,
 	return errors.New("not used by the refund usecase")
 }
 
+func (f *fakeMerchants) UpdateMerchantCallbackURL(context.Context, uuid.UUID, string) (domain.Merchant, error) {
+	return domain.Merchant{}, errors.New("not used by the refund usecase")
+}
+
 // fakeRefunds mengembalikan result atau err dan mencatat permintaannya; req nil berarti
 // repository tidak pernah dipanggil.
 type fakeRefunds struct {

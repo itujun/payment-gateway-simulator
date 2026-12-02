@@ -88,7 +88,10 @@ var routePolicy = map[string]policy{
 	// Publik: dipanggil server Midtrans, keasliannya dijaga signature.
 	// Tanpa idempotency: rotasi tidak memindahkan uang (lihat router.go).
 	"POST /api/v1/merchant/api-key/rotate": {roles: merchantOnly, limits: limited("api-key-rotate-user")},
-	"POST /api/v1/webhooks/midtrans":       {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
+	"GET /api/v1/merchant/profile":         {roles: merchantOnly, limits: limited("user-read")},
+	// Tanpa idempotency: ubah callback tidak memindahkan uang (lihat router.go).
+	"PATCH /api/v1/merchant/callback-url": {roles: merchantOnly, limits: limited("merchant-settings-user")},
+	"POST /api/v1/webhooks/midtrans":      {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
 	// Dua pintu create payment request: rule dan endpoint sama, supaya jatah dan catatan
 	// idempotency dipakai bersama.
 	"POST /api/v1/payments": {

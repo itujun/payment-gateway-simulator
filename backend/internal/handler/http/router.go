@@ -176,6 +176,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	merchantHandler := &merchantHandler{merchants: deps.Merchant}
 	merchantRoutes := protected.Group("/merchant", middleware.RequireRole(domain.RoleMerchant))
 	merchantRoutes.POST("/api-key/rotate", limit(ruleAPIKeyRotateUser, middleware.ByUser), merchantHandler.rotateAPIKey)
+	merchantRoutes.GET("/profile", limit(ruleUserRead, middleware.ByUser), merchantHandler.profile)
+	// Tanpa Idempotency: tidak memindahkan uang, dan mengirim URL yang sama dua kali hasilnya sama.
+	merchantRoutes.PATCH("/callback-url", limit(ruleMerchantSettingsUser, middleware.ByUser), merchantHandler.updateCallbackURL)
 
 	// Create payment request punya dua pintu ke satu handler: Payment API untuk server merchant
 	// (API key) dan dashboard (JWT, karena API key tidak boleh ada di browser). APIKeyAuth memasang

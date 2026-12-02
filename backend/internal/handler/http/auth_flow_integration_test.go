@@ -210,7 +210,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	router, err := NewRouter(zap.NewNop(), Dependencies{
 		Auth:     service,
 		Wallet:   wallet.NewService(wallets),
-		Merchant: merchant.NewService(merchants, issuer),
+		Merchant: merchant.NewService(merchants, issuer, merchant.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
 		Payment: payment.NewService(merchants, postgres.NewPaymentRequestRepository(pool),
 			payment.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
 		// Tanpa notifier: test alur tidak menjalankan worker webhook, event cukup dicek di outbox.

@@ -179,6 +179,9 @@ func (h *paymentHandler) createPayment(c *gin.Context) {
 }
 
 func writeCreatePaymentError(c *gin.Context, err error) {
+	if writeCallbackURLError(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, domain.ErrInvalidMoney):
 		writeError(c, http.StatusBadRequest, codeValidationError, messageInvalidMoney)
@@ -186,14 +189,6 @@ func writeCreatePaymentError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, codeValidationError, "Nominal invoice harus lebih dari nol")
 	case errors.Is(err, payment.ErrInvalidDescription):
 		writeError(c, http.StatusBadRequest, codeValidationError, "Deskripsi maksimal 255 karakter")
-	case errors.Is(err, callbackurl.ErrHTTPSRequired):
-		writeError(c, http.StatusBadRequest, codeValidationError, "callback_url wajib memakai https")
-	case errors.Is(err, callbackurl.ErrPrivateTarget):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			"callback_url tidak boleh mengarah ke localhost atau alamat jaringan privat")
-	case errors.Is(err, callbackurl.ErrInvalid):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			"callback_url harus URL http atau https lengkap dengan host, maksimal 2048 karakter, tanpa user:password")
 	case errors.Is(err, payment.ErrInvalidExpiresIn):
 		writeError(c, http.StatusBadRequest, codeValidationError,
 			"expires_in harus antara 300 dan 604800 detik (5 menit sampai 7 hari); kosongkan untuk 24 jam")
@@ -210,4 +205,23 @@ func writeCreatePaymentError(c *gin.Context, err error) {
 		logger.FromContext(c.Request.Context()).Error("create payment request failed", zap.Error(err))
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
+}
+
+// writeCallbackURLError menulis 400 untuk error dari callbackurl.Validate dan mengembalikan true.
+// Dipakai semua tempat callback diisi (override saat create payment dan callback default merchant),
+// supaya pesannya sama. Hasil false berarti err bukan error callbackurl dan belum ada yang ditulis.
+func writeCallbackURLError(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, callbackurl.ErrHTTPSRequired):
+		writeError(c, http.StatusBadRequest, codeValidationError, "callback_url wajib memakai https")
+	case errors.Is(err, callbackurl.ErrPrivateTarget):
+		writeError(c, http.StatusBadRequest, codeValidationError,
+			"callback_url tidak boleh mengarah ke localhost atau alamat jaringan privat")
+	case errors.Is(err, callbackurl.ErrInvalid):
+		writeError(c, http.StatusBadRequest, codeValidationError,
+			"callback_url harus URL http atau https lengkap dengan host, maksimal 2048 karakter, tanpa user:password")
+	default:
+		return false
+	}
+	return true
 }

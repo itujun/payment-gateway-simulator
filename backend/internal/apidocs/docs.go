@@ -464,6 +464,87 @@ const docTemplate = `{
                 }
             }
         },
+        "/merchant/callback-url": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets the webhook URL used by new payment requests that do not send their own callback_url. Existing payment requests keep the URL they were created with.\nSame rules as callback_url in POST /payments: https in production, no localhost or private network targets, no user:password. It cannot be cleared.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Update default callback URL",
+                "parameters": [
+                    {
+                        "description": "New default callback URL",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdateCallbackURLRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/MerchantProfile"
+                        }
+                    },
+                    "400": {
+                        "description": "INVALID_REQUEST or VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "PAYLOAD_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/merchant/payments": {
             "post": {
                 "security": [
@@ -720,6 +801,61 @@ const docTemplate = `{
                                 "type": "integer",
                                 "description": "Seconds to wait before retrying"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/profile": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the dashboard profile of the merchant who owns the access token: balance, default callback URL, and API key prefix.\nThe full API key is never returned; rotate it to get a new one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Get merchant profile",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/MerchantProfile"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
                         }
                     }
                 }
@@ -2072,6 +2208,58 @@ const docTemplate = `{
                 }
             }
         },
+        "MerchantProfile": {
+            "type": "object",
+            "required": [
+                "api_key_prefix",
+                "balance",
+                "business_name",
+                "callback_url",
+                "created_at",
+                "currency",
+                "merchant_id",
+                "updated_at"
+            ],
+            "properties": {
+                "api_key_prefix": {
+                    "type": "string",
+                    "example": "pws_sk_AbCdEfGh"
+                },
+                "balance": {
+                    "type": "string",
+                    "example": "25000.50"
+                },
+                "business_name": {
+                    "type": "string",
+                    "example": "TokoKopi"
+                },
+                "callback_url": {
+                    "description": "CallbackURL adalah tujuan webhook default untuk invoice baru; null sampai merchant mengaturnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "https://toko.example/webhook"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "merchant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
         "PaymentRequest": {
             "type": "object",
             "required": [
@@ -2561,6 +2749,18 @@ const docTemplate = `{
                 "to_wallet_id": {
                     "type": "string",
                     "format": "uuid"
+                }
+            }
+        },
+        "UpdateCallbackURLRequest": {
+            "type": "object",
+            "required": [
+                "callback_url"
+            ],
+            "properties": {
+                "callback_url": {
+                    "type": "string",
+                    "example": "https://toko.example/webhook"
                 }
             }
         },

@@ -116,14 +116,14 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	// webhookWake dibunyikan checkout yang berhasil dan refund yang tercatat, supaya worker webhook
 	// langsung mengirim.
 	webhookWake := worker.NewSignal()
+	// callbackPolicy dipakai bersama create payment (override per invoice) dan dashboard merchant
+	// (callback default), supaya aturan SSRF sama di kedua tempat callback diisi.
+	callbackPolicy := callbackurl.Policy{
+		RequireHTTPS: cfg.IsProduction(),
+		AllowPrivate: cfg.Webhook.AllowPrivateTargets,
+	}
 	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
-		payment.Config{
-			Callback: callbackurl.Policy{
-				RequireHTTPS: cfg.IsProduction(),
-				AllowPrivate: cfg.Webhook.AllowPrivateTargets,
-			},
-			Paid: webhookWake,
-		})
+		payment.Config{Callback: callbackPolicy, Paid: webhookWake})
 	webhookService := webhook.NewService(
 		postgres.NewWebhookRepository(pool),
 		webhookhttp.New(webhookhttp.Config{
@@ -145,7 +145,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		},
 		Auth:                 authService,
 		Wallet:               wallet.NewService(walletRepo),
-		Merchant:             merchant.NewService(merchantRepo, issuer),
+		Merchant:             merchant.NewService(merchantRepo, issuer, merchant.Config{Callback: callbackPolicy}),
 		Payment:              paymentService,
 		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),

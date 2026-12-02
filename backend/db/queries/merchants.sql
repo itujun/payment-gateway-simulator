@@ -51,3 +51,13 @@ FOR NO KEY UPDATE OF m;
 UPDATE merchants
 SET balance = $2, updated_at = now()
 WHERE id = $1;
+
+-- name: UpdateMerchantCallbackURL :one
+-- Hanya dipanggil setelah LockMerchantByUserID di transaction yang sama. Invoice yang sudah ada
+-- menyimpan callback_url sendiri, jadi callback default baru hanya berlaku untuk invoice berikutnya.
+-- Cast ::text supaya parameternya string, bukan *string: callback dari dashboard selalu terisi.
+-- updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+UPDATE merchants
+SET callback_url = sqlc.arg('callback_url')::text, updated_at = now()
+WHERE id = sqlc.arg('id')
+RETURNING *;

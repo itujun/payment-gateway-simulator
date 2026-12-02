@@ -221,3 +221,37 @@ func (q *Queries) UpdateMerchantBalance(ctx context.Context, arg UpdateMerchantB
 	_, err := q.db.Exec(ctx, updateMerchantBalance, arg.ID, arg.Balance)
 	return err
 }
+
+const updateMerchantCallbackURL = `-- name: UpdateMerchantCallbackURL :one
+UPDATE merchants
+SET callback_url = $1::text, updated_at = now()
+WHERE id = $2
+RETURNING id, user_id, business_name, api_key_hash, api_key_prefix, webhook_secret_encrypted, callback_url, balance, created_at, updated_at
+`
+
+type UpdateMerchantCallbackURLParams struct {
+	CallbackURL string
+	ID          uuid.UUID
+}
+
+// Hanya dipanggil setelah LockMerchantByUserID di transaction yang sama. Invoice yang sudah ada
+// menyimpan callback_url sendiri, jadi callback default baru hanya berlaku untuk invoice berikutnya.
+// Cast ::text supaya parameternya string, bukan *string: callback dari dashboard selalu terisi.
+// updated_at diisi di sini karena tabel merchants tidak punya trigger untuk itu.
+func (q *Queries) UpdateMerchantCallbackURL(ctx context.Context, arg UpdateMerchantCallbackURLParams) (Merchant, error) {
+	row := q.db.QueryRow(ctx, updateMerchantCallbackURL, arg.CallbackURL, arg.ID)
+	var i Merchant
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.BusinessName,
+		&i.APIKeyHash,
+		&i.APIKeyPrefix,
+		&i.WebhookSecretEncrypted,
+		&i.CallbackURL,
+		&i.Balance,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

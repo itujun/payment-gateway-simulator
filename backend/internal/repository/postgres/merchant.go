@@ -55,11 +55,47 @@ func (r *MerchantRepository) GetMerchantByUserID(ctx context.Context, userID uui
 }
 
 // UpdateMerchantAPIKey mengganti hash dan prefix API key milik merchant akun userID. Akun nonaktif
-// ditolak tanpa mengubah apa pun. Baris merchant dikunci supaya cek dan UPDATE mengenai baris yang
-// sama dan rotasi bersamaan antre. Baris users tidak ikut dikunci: akun yang dinonaktifkan tepat saat
-// rotasi berjalan tetap aman, karena APIKeyAuth membaca is_active di setiap request.
+// ditolak tanpa mengubah apa pun (lihat updateActiveMerchant).
 func (r *MerchantRepository) UpdateMerchantAPIKey(ctx context.Context, userID uuid.UUID, hash, prefix string) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	err := r.updateActiveMerchant(ctx, userID, func(queries *sqlcgen.Queries, merchantID uuid.UUID) error {
+		return queries.UpdateMerchantAPIKey(ctx, sqlcgen.UpdateMerchantAPIKeyParams{
+			ID:           merchantID,
+			APIKeyHash:   hash,
+			APIKeyPrefix: prefix,
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("update merchant api key: %w", err)
+	}
+	return nil
+}
+
+// UpdateMerchantCallbackURL mengganti callback default merchant akun userID dan mengembalikan profil
+// setelah diubah. Akun nonaktif ditolak tanpa mengubah apa pun (lihat updateActiveMerchant).
+func (r *MerchantRepository) UpdateMerchantCallbackURL(ctx context.Context, userID uuid.UUID, url string) (domain.Merchant, error) {
+	var updated sqlcgen.Merchant
+	err := r.updateActiveMerchant(ctx, userID, func(queries *sqlcgen.Queries, merchantID uuid.UUID) error {
+		var err error
+		updated, err = queries.UpdateMerchantCallbackURL(ctx, sqlcgen.UpdateMerchantCallbackURLParams{
+			ID:          merchantID,
+			CallbackURL: url,
+		})
+		return err
+	})
+	if err != nil {
+		return domain.Merchant{}, fmt.Errorf("update merchant callback url: %w", err)
+	}
+	return toDomainMerchant(updated)
+}
+
+// updateActiveMerchant menjalankan update pada baris merchant akun userID di dalam satu transaction,
+// hanya bila akun pemiliknya aktif. Baris merchant dikunci supaya cek dan UPDATE mengenai baris yang
+// sama dan perubahan bersamaan antre. Baris users tidak ikut dikunci: akun yang dinonaktifkan tepat
+// saat update berjalan tetap aman, karena setiap request membaca is_active lagi.
+func (r *MerchantRepository) updateActiveMerchant(
+	ctx context.Context, userID uuid.UUID, update func(queries *sqlcgen.Queries, merchantID uuid.UUID) error,
+) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		queries := sqlcgen.New(tx)
 
 		row, err := queries.LockMerchantByUserID(ctx, userID)
@@ -72,14 +108,6 @@ func (r *MerchantRepository) UpdateMerchantAPIKey(ctx context.Context, userID uu
 		if !row.IsActive {
 			return domain.ErrUserInactive
 		}
-		return queries.UpdateMerchantAPIKey(ctx, sqlcgen.UpdateMerchantAPIKeyParams{
-			ID:           row.Merchant.ID,
-			APIKeyHash:   hash,
-			APIKeyPrefix: prefix,
-		})
+		return update(queries, row.Merchant.ID)
 	})
-	if err != nil {
-		return fmt.Errorf("update merchant api key: %w", err)
-	}
-	return nil
 }

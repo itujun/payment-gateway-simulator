@@ -81,4 +81,11 @@ type MerchantRepository interface {
 	//   - ErrMerchantNotFound: akun tidak ada, atau bukan role merchant.
 	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan (key tidak diganti).
 	UpdateMerchantAPIKey(ctx context.Context, userID uuid.UUID, hash, prefix string) error
+
+	// UpdateMerchantCallbackURL mengganti callback default merchant akun userID dengan url yang sudah
+	// divalidasi usecase, lalu mengembalikan profil setelah diubah. Invoice yang sudah ada tetap
+	// memakai callback-nya sendiri. Error yang mungkin:
+	//   - ErrMerchantNotFound: akun tidak ada, atau bukan role merchant.
+	//   - ErrUserInactive: akun pemilik merchant sudah dinonaktifkan (callback tidak diganti).
+	UpdateMerchantCallbackURL(ctx context.Context, userID uuid.UUID, url string) (Merchant, error)
 }
