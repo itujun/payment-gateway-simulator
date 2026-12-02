@@ -102,6 +102,28 @@ go run ./cmd/api/main.go
 
 Use either this setup or the `api` container, not both: they listen on the same port. Run `docker compose stop api` first if it is running.
 
+## Creating an Admin Account
+
+There is no public sign-up endpoint for admins: an admin account is created by whoever has access to the server and the database. The password is read from standard input, so it never shows up in the shell history or the process list, and it follows the same rules as a regular sign-up.
+
+Locally (from `backend/`, with `.env` loaded as above):
+
+```bash
+read -rs ADMIN_PASSWORD              # type the password; it is not echoed
+printf '%s\n' "$ADMIN_PASSWORD" | go run ./cmd/admin -email admin@paywaysim.id
+unset ADMIN_PASSWORD
+```
+
+With the Docker stack, the image ships the same command as `/admin` (from the repo root):
+
+```bash
+read -rs ADMIN_PASSWORD
+printf '%s\n' "$ADMIN_PASSWORD" | docker compose exec -T api /admin -email admin@paywaysim.id
+unset ADMIN_PASSWORD
+```
+
+The command needs only `DATABASE_URL`. Then log in through `POST /api/v1/auth/login` as usual; the access token carries the `admin` role.
+
 ## Common Commands
 
 Backend (from `backend/`):

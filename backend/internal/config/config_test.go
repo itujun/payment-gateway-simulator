@@ -71,6 +71,24 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// LoadDatabaseURL tidak boleh ikut mewajibkan variable lain: cmd/admin cukup butuh database.
+func TestLoadDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", testDatabaseURL)
+	t.Setenv("REDIS_URL", "")
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("APP_ENV", "staging")
+
+	got, err := LoadDatabaseURL()
+	if err != nil || got != testDatabaseURL {
+		t.Errorf("LoadDatabaseURL() = %q, %v, want %q", got, err, testDatabaseURL)
+	}
+
+	t.Setenv("DATABASE_URL", "")
+	if _, err := LoadDatabaseURL(); err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
+		t.Errorf("empty DATABASE_URL: err = %v, want DATABASE_URL is required", err)
+	}
+}
+
 func TestLoadWebhookSecretKey(t *testing.T) {
 	tests := []struct {
 		name    string

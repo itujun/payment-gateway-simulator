@@ -102,6 +102,28 @@ go run ./cmd/api/main.go
 
 Pakai salah satu: cara ini atau container `api`, jangan keduanya, karena port-nya sama. Jalankan `docker compose stop api` dulu bila container itu menyala.
 
+## Membuat Akun Admin
+
+Tidak ada endpoint register publik untuk admin: akun admin dibuat oleh orang yang punya akses ke server dan database. Password dibaca dari standard input, jadi tidak pernah muncul di riwayat shell maupun daftar proses, dan aturannya sama dengan register biasa.
+
+Lokal (dari `backend/`, dengan `.env` sudah dimuat seperti di atas):
+
+```bash
+read -rs ADMIN_PASSWORD              # ketik password; tidak tampil di layar
+printf '%s\n' "$ADMIN_PASSWORD" | go run ./cmd/admin -email admin@paywaysim.id
+unset ADMIN_PASSWORD
+```
+
+Dengan stack Docker, image membawa perintah yang sama sebagai `/admin` (dari root repo):
+
+```bash
+read -rs ADMIN_PASSWORD
+printf '%s\n' "$ADMIN_PASSWORD" | docker compose exec -T api /admin -email admin@paywaysim.id
+unset ADMIN_PASSWORD
+```
+
+Perintah ini hanya butuh `DATABASE_URL`. Setelah itu login lewat `POST /api/v1/auth/login` seperti biasa; access token-nya membawa role `admin`.
+
 ## Perintah Umum
 
 Backend (dari `backend/`):

@@ -198,6 +198,16 @@ func Load() (*Config, error) {
 	}, nil
 }
 
+// LoadDatabaseURL hanya membaca DATABASE_URL, untuk perintah yang cukup butuh database
+// (cmd/admin). Server tetap memakai Load, yang memvalidasi semua variable.
+func LoadDatabaseURL() (string, error) {
+	databaseURL, err := requireEnv("DATABASE_URL")
+	if err != nil {
+		return "", fmt.Errorf("load config: %w", err)
+	}
+	return databaseURL, nil
+}
+
 // IsProduction melaporkan apakah aplikasi berjalan di production.
 func (c *Config) IsProduction() bool {
 	return c.Env == EnvProduction

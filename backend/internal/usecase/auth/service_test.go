@@ -45,6 +45,15 @@ func (f *fakeUserRepository) CreateUserWithMerchant(
 	return user, merchant, nil
 }
 
+func (f *fakeUserRepository) CreateAdmin(_ context.Context, email, passwordHash string) (domain.User, error) {
+	f.calls++
+	f.email, f.passwordHash = email, passwordHash
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	return domain.User{ID: uuid.New(), Email: email, PasswordHash: passwordHash, Role: domain.RoleAdmin, IsActive: true}, nil
+}
+
 func (f *fakeUserRepository) GetUserByEmail(_ context.Context, email string) (domain.User, error) {
 	f.calls++
 	f.email = email

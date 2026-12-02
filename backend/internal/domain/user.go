@@ -58,6 +58,10 @@ type UserRepository interface {
 	// field lain diisi database. Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
 	CreateUserWithMerchant(ctx context.Context, email, passwordHash string, merchant Merchant) (User, Merchant, error)
 
+	// CreateAdmin membuat user ber-role admin. Admin tidak punya wallet maupun profil merchant.
+	// Mengembalikan ErrEmailAlreadyExists bila email sudah terdaftar.
+	CreateAdmin(ctx context.Context, email, passwordHash string) (User, error)
+
 	// GetUserByEmail mencari akun berdasarkan email yang sudah dinormalisasi.
 	// Mengembalikan ErrUserNotFound bila email belum terdaftar.
 	GetUserByEmail(ctx context.Context, email string) (User, error)

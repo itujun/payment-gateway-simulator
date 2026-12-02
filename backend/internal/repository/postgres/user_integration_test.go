@@ -185,6 +185,62 @@ func TestCreateUserWithMerchant_UniqueViolations(t *testing.T) {
 	}
 }
 
+func TestCreateAdmin(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewUserRepository(pool)
+
+	admin, err := repo.CreateAdmin(t.Context(), "admin@paywaysim.id", "hash")
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	if admin.Email != "admin@paywaysim.id" || admin.Role != domain.RoleAdmin || !admin.IsActive {
+		t.Errorf("admin = %+v, want active role admin", admin)
+	}
+	assertUTC(t, admin.CreatedAt, admin.UpdatedAt)
+	if got := queryString(t, pool, "SELECT role FROM users WHERE id = $1", admin.ID); got != "admin" {
+		t.Errorf("stored role = %q, want admin", got)
+	}
+	// Admin tidak memegang uang, jadi tidak punya wallet maupun profil merchant.
+	if wallets, merchants := countRows(t, pool, "wallets"), countRows(t, pool, "merchants"); wallets != 0 || merchants != 0 {
+		t.Errorf("%d wallets, %d merchants, want none for an admin", wallets, merchants)
+	}
+}
+
+// Email admin berbagi constraint UNIQUE dengan user dan merchant: satu email, satu akun.
+func TestCreateAdmin_DuplicateEmail(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewUserRepository(pool)
+
+	if _, err := repo.CreateUserWithWallet(t.Context(), "budi@example.com", "hash"); err != nil {
+		t.Fatalf("CreateUserWithWallet: %v", err)
+	}
+	if _, err := repo.CreateAdmin(t.Context(), "admin@paywaysim.id", "hash"); err != nil {
+		t.Fatalf("first CreateAdmin: %v", err)
+	}
+
+	for _, email := range []string{"budi@example.com", "admin@paywaysim.id"} {
+		if _, err := repo.CreateAdmin(t.Context(), email, "hash"); !errors.Is(err, domain.ErrEmailAlreadyExists) {
+			t.Errorf("CreateAdmin(%q): err = %v, want ErrEmailAlreadyExists", email, err)
+		}
+	}
+	if got := queryString(t, pool, "SELECT role FROM users WHERE email = 'budi@example.com'"); got != "user" {
+		t.Errorf("existing account role = %q, want user (not overwritten)", got)
+	}
+}
+
+// Database mati tidak boleh terbaca sebagai "email sudah dipakai": operator akan mengira
+// admin-nya sudah ada.
+func TestCreateAdmin_DatabaseDown(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewUserRepository(pool)
+	pool.Close()
+
+	if _, err := repo.CreateAdmin(t.Context(), "admin@paywaysim.id", "hash"); err == nil || errors.Is(err, domain.ErrEmailAlreadyExists) {
+		t.Errorf("CreateAdmin: err = %v, want a database error", err)
+	}
+}
+
 func TestGetUser(t *testing.T) {
 	pool := testdb.New(t)
 	repo := postgres.NewUserRepository(pool)

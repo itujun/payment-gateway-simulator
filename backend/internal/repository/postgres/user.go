@@ -98,6 +98,22 @@ func (r *UserRepository) CreateUserWithMerchant(ctx context.Context, email, pass
 	return toDomainUser(createdUser), createdMerchant, nil
 }
 
+// CreateAdmin cukup satu INSERT, jadi tidak butuh transaction: admin tidak punya baris anak.
+func (r *UserRepository) CreateAdmin(ctx context.Context, email, passwordHash string) (domain.User, error) {
+	user, err := sqlcgen.New(r.pool).CreateUser(ctx, sqlcgen.CreateUserParams{
+		Email:        email,
+		PasswordHash: passwordHash,
+		Role:         string(domain.RoleAdmin),
+	})
+	if isUniqueViolation(err, constraintUsersEmail) {
+		return domain.User{}, domain.ErrEmailAlreadyExists
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("create admin: %w", err)
+	}
+	return toDomainUser(user), nil
+}
+
 // GetUserByEmail mencari satu user. pgx.ErrNoRows diterjemahkan ke error domain,
 // supaya usecase tidak perlu tahu soal pgx.
 func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
