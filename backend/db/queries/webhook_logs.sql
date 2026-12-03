@@ -38,3 +38,24 @@ UPDATE webhook_logs
 SET status = @status, next_retry_at = @next_retry_at, delivered_at = @delivered_at,
     response_status_code = @response_status_code, last_error = @last_error, updated_at = now()
 WHERE id = @id AND attempt_count = @attempt_count;
+
+-- name: ListAdminWebhooks :many
+-- Daftar webhook admin (T2.17e): satu halaman event seluruh merchant, terbaru lebih dulu, beserta nama
+-- usaha merchant tujuan. payload sengaja tidak dibaca: isinya bisa besar dan tidak dibutuhkan untuk
+-- memantau pengiriman (status, percobaan, dan error terakhir sudah cukup). Filter NULL berarti tidak
+-- dibatasi. Keyset memakai pola COALESCE yang sama dengan daftar admin lain, supaya
+-- idx_webhook_logs_created_at tetap dipakai untuk melompat.
+SELECT w.id, w.merchant_id, w.payment_request_id, w.event_type, w.target_url, w.status,
+       w.attempt_count, w.next_retry_at, w.last_attempted_at, w.response_status_code, w.last_error,
+       w.delivered_at, w.created_at, m.business_name AS merchant_name
+FROM webhook_logs AS w
+JOIN merchants AS m ON m.id = w.merchant_id
+WHERE (sqlc.narg('status')::text IS NULL OR w.status = sqlc.narg('status'))
+  AND (sqlc.narg('merchant_id')::uuid IS NULL OR w.merchant_id = sqlc.narg('merchant_id'))
+  AND w.created_at <= COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity')
+  AND (w.created_at, w.id) < (
+      COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity'),
+      COALESCE(sqlc.narg('before_id')::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY w.created_at DESC, w.id DESC
+LIMIT sqlc.arg('row_limit');

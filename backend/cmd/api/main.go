@@ -115,6 +115,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 
 	walletRepo := postgres.NewWalletRepository(pool)
 	merchantRepo := postgres.NewMerchantRepository(pool)
+	webhookRepo := postgres.NewWebhookRepository(pool)
 	// webhookWake dibunyikan checkout yang berhasil dan refund yang tercatat, supaya worker webhook
 	// langsung mengirim.
 	webhookWake := worker.NewSignal()
@@ -127,7 +128,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	paymentService := payment.NewService(merchantRepo, postgres.NewPaymentRequestRepository(pool),
 		payment.Config{Callback: callbackPolicy, Paid: webhookWake})
 	webhookService := webhook.NewService(
-		postgres.NewWebhookRepository(pool),
+		webhookRepo,
 		webhookhttp.New(webhookhttp.Config{
 			Timeout:      cfg.Webhook.Timeout,
 			AllowPrivate: cfg.Webhook.AllowPrivateTargets,
@@ -150,7 +151,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Merchant:             merchant.NewService(merchantRepo, issuer, merchant.Config{Callback: callbackPolicy}),
 		Payment:              paymentService,
 		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
-		Admin:                admin.NewService(userRepo, userRepo, walletRepo),
+		Admin:                admin.NewService(userRepo, userRepo, walletRepo, webhookRepo),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		APIKeys:              merchantRepo,

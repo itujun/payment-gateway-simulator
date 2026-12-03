@@ -27,12 +27,13 @@ type Service struct {
 	users        domain.UserRepository
 	accounts     domain.AccountRepository
 	transactions domain.AdminTransactionRepository
+	webhooks     domain.AdminWebhookRepository
 }
 
 // NewService membuat Service. Di production users dan accounts diisi *postgres.UserRepository,
-// transactions diisi *postgres.WalletRepository.
-func NewService(users domain.UserRepository, accounts domain.AccountRepository, transactions domain.AdminTransactionRepository) *Service {
-	return &Service{users: users, accounts: accounts, transactions: transactions}
+// transactions diisi *postgres.WalletRepository, dan webhooks diisi *postgres.WebhookRepository.
+func NewService(users domain.UserRepository, accounts domain.AccountRepository, transactions domain.AdminTransactionRepository, webhooks domain.AdminWebhookRepository) *Service {
+	return &Service{users: users, accounts: accounts, transactions: transactions, webhooks: webhooks}
 }
 
 // ListAccountsInput adalah permintaan daftar akun. Semua filter masih berupa teks dari query string;

@@ -331,6 +331,103 @@
                 }
             }
         },
+        "/admin/webhooks": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns webhook events sent to every merchant, newest first, one page at a time, with their delivery state. The payload is not included.\nstatus=failed lists the events that gave up and can be resent. merchant_id narrows the list to one merchant (ID from GET /admin/users); an unknown ID returns an empty page.\nTo get the next page, send next_cursor from the previous page as cursor, with the same filters.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List webhook events (admin)",
+                "parameters": [
+                    {
+                        "enum": [
+                            "pending",
+                            "retrying",
+                            "delivered",
+                            "failed"
+                        ],
+                        "type": "string",
+                        "description": "Only events with this delivery status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only events sent to this merchant",
+                        "name": "merchant_id",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Events per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page; omit for the first page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminWebhookPage"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not an admin account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
                 "description": "Returns a 15-minute access token in the body and sets the refresh token as an\nHttpOnly cookie (refresh_token, Path=/api/v1/auth, 7 days).",
@@ -2669,6 +2766,126 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/AdminTransaction"
+                    }
+                },
+                "next_cursor": {
+                    "description": "NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "MjAyNi0xMi0wM1QwMzowMDowMC41Wl8wMTlhY2IyZC0yZjQ3LTdlODgtOTM4Mi03ZTZmNWE0YjMzYjM"
+                }
+            }
+        },
+        "AdminWebhook": {
+            "type": "object",
+            "required": [
+                "attempt_count",
+                "created_at",
+                "delivered_at",
+                "event_type",
+                "id",
+                "last_attempted_at",
+                "last_error",
+                "merchant_id",
+                "merchant_name",
+                "next_retry_at",
+                "payment_id",
+                "response_status_code",
+                "status",
+                "target_url"
+            ],
+            "properties": {
+                "attempt_count": {
+                    "description": "AttemptCount adalah jumlah percobaan kirim sejauh ini; 0 berarti belum pernah dicoba.",
+                    "type": "integer",
+                    "example": 5
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "delivered_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "event_type": {
+                    "type": "string",
+                    "enum": [
+                        "payment.succeeded",
+                        "refund.succeeded",
+                        "refund.failed"
+                    ],
+                    "example": "payment.succeeded"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "last_attempted_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "last_error": {
+                    "description": "LastError adalah ringkasan kegagalan terakhir; null bila belum pernah gagal.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "merchant answered HTTP 500"
+                },
+                "merchant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "merchant_name": {
+                    "type": "string",
+                    "example": "TokoKopi"
+                },
+                "next_retry_at": {
+                    "description": "NextRetryAt adalah jadwal percobaan berikutnya; null setelah delivered atau failed.",
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "payment_id": {
+                    "description": "PaymentID adalah invoice yang memicu event ini.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "response_status_code": {
+                    "description": "ResponseStatusCode adalah status HTTP dari merchant di percobaan terakhir; null bila belum dicoba\natau merchant tidak menjawab (timeout, koneksi ditolak, alamat diblokir).",
+                    "type": "integer",
+                    "x-nullable": true,
+                    "example": 500
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "retrying",
+                        "delivered",
+                        "failed"
+                    ],
+                    "example": "failed"
+                },
+                "target_url": {
+                    "type": "string",
+                    "example": "https://toko.example/webhook"
+                }
+            }
+        },
+        "AdminWebhookPage": {
+            "type": "object",
+            "required": [
+                "data",
+                "next_cursor"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AdminWebhook"
                     }
                 },
                 "next_cursor": {

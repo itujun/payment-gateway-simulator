@@ -20,6 +20,7 @@ type AdminService interface {
 	ListAccounts(ctx context.Context, in admin.ListAccountsInput) (admin.AccountPage, error)
 	SetAccountStatus(ctx context.Context, in admin.SetAccountStatusInput) (domain.User, error)
 	ListTransactions(ctx context.Context, in admin.ListTransactionsInput) (admin.TransactionPage, error)
+	ListWebhooks(ctx context.Context, in admin.ListWebhooksInput) (admin.WebhookPage, error)
 }
 
 // accountMerchantResponse adalah profil merchant di daftar akun admin.

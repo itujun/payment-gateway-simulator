@@ -90,3 +90,63 @@ func (r *WebhookRepository) SaveWebhookResult(ctx context.Context, res domain.We
 	}
 	return nil
 }
+
+// ListAdminWebhooks membaca satu halaman daftar webhook admin. Tanpa transaction dan lock: daftar ini
+// hanya foto, dan status yang sedang diubah worker cukup terlihat di muat ulang berikutnya.
+func (r *WebhookRepository) ListAdminWebhooks(ctx context.Context, filter domain.AdminWebhookFilter) ([]domain.AdminWebhook, error) {
+	page := filter.Page
+	// Limit selalu dari usecase. Nol atau negatif adalah bug pemanggil, bukan "tanpa batas".
+	if page.Limit < 1 || page.Limit > math.MaxInt32 {
+		return nil, fmt.Errorf("list admin webhooks: invalid limit %d", page.Limit)
+	}
+	params := sqlcgen.ListAdminWebhooksParams{MerchantID: filter.MerchantID, RowLimit: int32(page.Limit)}
+	if filter.Status != nil {
+		status := string(*filter.Status)
+		params.Status = &status
+	}
+	if page.Cursor != nil {
+		params.BeforeCreatedAt = &page.Cursor.CreatedAt
+		params.BeforeID = &page.Cursor.ID
+	}
+
+	rows, err := sqlcgen.New(r.pool).ListAdminWebhooks(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list admin webhooks: %w", err)
+	}
+	webhooks := make([]domain.AdminWebhook, len(rows))
+	for i, row := range rows {
+		webhooks[i] = domain.AdminWebhook{
+			ID:                 row.ID,
+			MerchantID:         row.MerchantID,
+			MerchantName:       row.MerchantName,
+			PaymentRequestID:   row.PaymentRequestID,
+			Type:               domain.WebhookEventType(row.EventType),
+			TargetURL:          row.TargetURL,
+			Status:             domain.WebhookStatus(row.Status),
+			AttemptCount:       int(row.AttemptCount),
+			NextRetryAt:        utcPtr(row.NextRetryAt),
+			LastAttemptedAt:    utcPtr(row.LastAttemptedAt),
+			ResponseStatusCode: intPtr(row.ResponseStatusCode),
+			LastError:          row.LastError,
+			DeliveredAt:        utcPtr(row.DeliveredAt),
+			CreatedAt:          row.CreatedAt.UTC(),
+		}
+	}
+	return webhooks, nil
+}
+
+// utcPtr menyalin waktu kolom nullable ke UTC, seperti kolom waktu lain yang dibaca repository.
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	return new(t.UTC())
+}
+
+// intPtr menyalin kolom INT nullable ke int.
+func intPtr(n *int32) *int {
+	if n == nil {
+		return nil
+	}
+	return new(int(*n))
+}

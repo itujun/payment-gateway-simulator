@@ -226,6 +226,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	// memindahkan uang, jadi tanpa Idempotency-Key, seperti PATCH callback-url.
 	adminRoutes.PATCH("/users/:id/status", limit(ruleAdminWriteUser, middleware.ByUser), adminHandler.setAccountStatus)
 	adminRoutes.GET("/transactions", limit(ruleUserRead, middleware.ByUser), adminHandler.listTransactions)
+	adminRoutes.GET("/webhooks", limit(ruleUserRead, middleware.ByUser), adminHandler.listWebhooks)
 
 	return router, nil
 }

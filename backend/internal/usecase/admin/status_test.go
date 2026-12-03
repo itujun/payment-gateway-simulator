@@ -18,7 +18,7 @@ func TestSetAccountStatus(t *testing.T) {
 			want := domain.User{ID: testTargetID, Email: "budi@example.com", Role: domain.RoleUser, IsActive: active}
 			accounts := &fakeAccounts{setResult: want}
 
-			got, err := NewService(activeAdmin(), accounts, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
+			got, err := NewService(activeAdmin(), accounts, nil, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
 				AdminUserID: testAdminID, TargetUserID: testTargetID, IsActive: active,
 			})
 			if err != nil {
@@ -51,7 +51,7 @@ func TestSetAccountStatus_AdminChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			accounts := &fakeAccounts{}
 
-			_, err := NewService(tt.users, accounts, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
+			_, err := NewService(tt.users, accounts, nil, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
 				AdminUserID: testAdminID, TargetUserID: testTargetID,
 			})
 			if !errors.Is(err, tt.wantErr) {
@@ -79,7 +79,7 @@ func TestSetAccountStatus_RepositoryErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewService(activeAdmin(), &fakeAccounts{setErr: tt.repoErr}, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
+			_, err := NewService(activeAdmin(), &fakeAccounts{setErr: tt.repoErr}, nil, nil).SetAccountStatus(context.Background(), SetAccountStatusInput{
 				AdminUserID: testAdminID, TargetUserID: testTargetID,
 			})
 			if !errors.Is(err, tt.wantErr) {

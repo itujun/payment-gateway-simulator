@@ -38,6 +38,15 @@ const (
 	WebhookFailed WebhookStatus = "failed"
 )
 
+// Valid melaporkan apakah s salah satu status pengiriman yang dikenal.
+func (s WebhookStatus) Valid() bool {
+	switch s {
+	case WebhookPending, WebhookRetrying, WebhookDelivered, WebhookFailed:
+		return true
+	}
+	return false
+}
+
 // WebhookSummary adalah keadaan pengiriman satu event webhook, untuk ditampilkan di dashboard
 // merchant tanpa isi payload-nya.
 type WebhookSummary struct {
@@ -97,4 +106,44 @@ type WebhookRepository interface {
 	// SaveWebhookResult menyimpan hasil percobaan, hanya bila event masih pada percobaan
 	// r.AttemptCount; selain itu ErrWebhookLeaseLost.
 	SaveWebhookResult(ctx context.Context, r WebhookAttemptResult) error
+}
+
+// AdminWebhook adalah satu event webhook di daftar admin: keadaan pengirimannya tanpa isi payload,
+// beserta nama usaha merchant tujuan supaya admin tidak perlu mencocokkan ID sendiri.
+type AdminWebhook struct {
+	ID               uuid.UUID
+	MerchantID       uuid.UUID
+	MerchantName     string
+	PaymentRequestID uuid.UUID
+	Type             WebhookEventType
+	TargetURL        string
+	Status           WebhookStatus
+	// AttemptCount adalah jumlah percobaan kirim sejauh ini; 0 berarti belum pernah dicoba.
+	AttemptCount int
+	// NextRetryAt terisi hanya selama pending/retrying: kapan event boleh diambil worker lagi.
+	NextRetryAt     *time.Time
+	LastAttemptedAt *time.Time
+	// ResponseStatusCode nil bila belum dicoba atau merchant tidak menjawab.
+	ResponseStatusCode *int
+	// LastError adalah ringkasan kegagalan terakhir, tanpa secret; nil bila belum pernah gagal.
+	LastError   *string
+	DeliveredAt *time.Time
+	CreatedAt   time.Time
+}
+
+// AdminWebhookFilter memilih event di daftar webhook admin.
+type AdminWebhookFilter struct {
+	// Status nil berarti semua status.
+	Status *WebhookStatus
+	// MerchantID nil berarti semua merchant.
+	MerchantID *uuid.UUID
+	Page       PageFilter
+}
+
+// AdminWebhookRepository adalah akses admin ke outbox webhook seluruh merchant.
+// Implementasinya *postgres.WebhookRepository.
+type AdminWebhookRepository interface {
+	// ListAdminWebhooks membaca satu halaman event yang cocok dengan filter, terbaru lebih dulu
+	// (created_at lalu id, menurun), beserta nama merchant. Tanpa lock dan tanpa payload.
+	ListAdminWebhooks(ctx context.Context, filter AdminWebhookFilter) ([]AdminWebhook, error)
 }

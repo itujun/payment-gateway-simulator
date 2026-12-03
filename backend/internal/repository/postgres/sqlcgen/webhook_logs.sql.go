@@ -114,6 +114,94 @@ func (q *Queries) CreateWebhookLog(ctx context.Context, arg CreateWebhookLogPara
 	return err
 }
 
+const listAdminWebhooks = `-- name: ListAdminWebhooks :many
+SELECT w.id, w.merchant_id, w.payment_request_id, w.event_type, w.target_url, w.status,
+       w.attempt_count, w.next_retry_at, w.last_attempted_at, w.response_status_code, w.last_error,
+       w.delivered_at, w.created_at, m.business_name AS merchant_name
+FROM webhook_logs AS w
+JOIN merchants AS m ON m.id = w.merchant_id
+WHERE ($1::text IS NULL OR w.status = $1)
+  AND ($2::uuid IS NULL OR w.merchant_id = $2)
+  AND w.created_at <= COALESCE($3::timestamptz, 'infinity')
+  AND (w.created_at, w.id) < (
+      COALESCE($3::timestamptz, 'infinity'),
+      COALESCE($4::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY w.created_at DESC, w.id DESC
+LIMIT $5
+`
+
+type ListAdminWebhooksParams struct {
+	Status          *string
+	MerchantID      *uuid.UUID
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListAdminWebhooksRow struct {
+	ID                 uuid.UUID
+	MerchantID         uuid.UUID
+	PaymentRequestID   uuid.UUID
+	EventType          string
+	TargetURL          string
+	Status             string
+	AttemptCount       int32
+	NextRetryAt        *time.Time
+	LastAttemptedAt    *time.Time
+	ResponseStatusCode *int32
+	LastError          *string
+	DeliveredAt        *time.Time
+	CreatedAt          time.Time
+	MerchantName       string
+}
+
+// Daftar webhook admin (T2.17e): satu halaman event seluruh merchant, terbaru lebih dulu, beserta nama
+// usaha merchant tujuan. payload sengaja tidak dibaca: isinya bisa besar dan tidak dibutuhkan untuk
+// memantau pengiriman (status, percobaan, dan error terakhir sudah cukup). Filter NULL berarti tidak
+// dibatasi. Keyset memakai pola COALESCE yang sama dengan daftar admin lain, supaya
+// idx_webhook_logs_created_at tetap dipakai untuk melompat.
+func (q *Queries) ListAdminWebhooks(ctx context.Context, arg ListAdminWebhooksParams) ([]ListAdminWebhooksRow, error) {
+	rows, err := q.db.Query(ctx, listAdminWebhooks,
+		arg.Status,
+		arg.MerchantID,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminWebhooksRow
+	for rows.Next() {
+		var i ListAdminWebhooksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantID,
+			&i.PaymentRequestID,
+			&i.EventType,
+			&i.TargetURL,
+			&i.Status,
+			&i.AttemptCount,
+			&i.NextRetryAt,
+			&i.LastAttemptedAt,
+			&i.ResponseStatusCode,
+			&i.LastError,
+			&i.DeliveredAt,
+			&i.CreatedAt,
+			&i.MerchantName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveWebhookResult = `-- name: SaveWebhookResult :execrows
 UPDATE webhook_logs
 SET status = $1, next_retry_at = $2, delivered_at = $3,
