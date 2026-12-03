@@ -124,6 +124,87 @@ func (q *Queries) GetPaymentRequestTransaction(ctx context.Context, arg GetPayme
 	return i, err
 }
 
+const listAdminTransactions = `-- name: ListAdminTransactions :many
+SELECT t.id, t.wallet_id, t.merchant_id, t.type, t.amount, t.balance_after, t.reference_id, t.created_at, t.payment_request_id, u.email AS owner_email
+FROM transactions AS t
+LEFT JOIN wallets AS w ON w.id = t.wallet_id
+LEFT JOIN merchants AS m ON m.id = t.merchant_id
+JOIN users AS u ON u.id = COALESCE(w.user_id, m.user_id)
+WHERE ($1::uuid IS NULL OR t.wallet_id = $1)
+  AND ($2::uuid IS NULL OR t.merchant_id = $2)
+  AND ($3::text[] IS NULL OR t.type = ANY ($3::text[]))
+  AND t.created_at >= COALESCE($4::timestamptz, '-infinity')
+  AND t.created_at < COALESCE($5::timestamptz, 'infinity')
+  AND t.created_at <= COALESCE($6::timestamptz, 'infinity')
+  AND (t.created_at, t.id) < (
+      COALESCE($6::timestamptz, 'infinity'),
+      COALESCE($7::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT $8
+`
+
+type ListAdminTransactionsParams struct {
+	WalletID        *uuid.UUID
+	MerchantID      *uuid.UUID
+	Types           []string
+	CreatedFrom     *time.Time
+	CreatedTo       *time.Time
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListAdminTransactionsRow struct {
+	Transaction Transaction
+	OwnerEmail  string
+}
+
+// Daftar transaksi admin (T2.17d): satu halaman seluruh ledger, terbaru lebih dulu, beserta email
+// pemiliknya. Tepat satu dari wallet_id dan merchant_id terisi (chk_exactly_one_owner), jadi tepat
+// satu LEFT JOIN yang menemukan barisnya, dan COALESCE memilih user pemilik wallet atau merchant itu.
+// Filter NULL berarti tidak dibatasi. Batas waktu dan keyset memakai pola COALESCE yang sama dengan
+// ListWalletTransactions, supaya idx_transactions_created_at tetap dipakai untuk melompat.
+func (q *Queries) ListAdminTransactions(ctx context.Context, arg ListAdminTransactionsParams) ([]ListAdminTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, listAdminTransactions,
+		arg.WalletID,
+		arg.MerchantID,
+		arg.Types,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminTransactionsRow
+	for rows.Next() {
+		var i ListAdminTransactionsRow
+		if err := rows.Scan(
+			&i.Transaction.ID,
+			&i.Transaction.WalletID,
+			&i.Transaction.MerchantID,
+			&i.Transaction.Type,
+			&i.Transaction.Amount,
+			&i.Transaction.BalanceAfter,
+			&i.Transaction.ReferenceID,
+			&i.Transaction.CreatedAt,
+			&i.Transaction.PaymentRequestID,
+			&i.OwnerEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTransactionsByReference = `-- name: ListTransactionsByReference :many
 SELECT id, wallet_id, merchant_id, type, amount, balance_after, reference_id, created_at, payment_request_id
 FROM transactions

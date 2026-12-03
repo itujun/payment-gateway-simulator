@@ -22,15 +22,24 @@ const adminUsersPath = "/api/v1/admin/users"
 
 var adminUserID = uuid.MustParse("019a0000-0000-7000-8000-0000000000ad")
 
-// fakeAdminService mencatat input daftar akun dan mengembalikan page atau err.
+// fakeAdminService mencatat input setiap method dan mengembalikan hasil yang diatur. err dipakai
+// bersama oleh kedua daftar.
 type fakeAdminService struct {
 	page     admin.AccountPage
 	err      error
 	listWith *admin.ListAccountsInput
 
+	transactions     admin.TransactionPage
+	transactionsWith *admin.ListTransactionsInput
+
 	statusUser domain.User
 	statusErr  error
 	statusWith *admin.SetAccountStatusInput
+}
+
+func (f *fakeAdminService) ListTransactions(_ context.Context, in admin.ListTransactionsInput) (admin.TransactionPage, error) {
+	f.transactionsWith = &in
+	return f.transactions, f.err
 }
 
 func (f *fakeAdminService) SetAccountStatus(_ context.Context, in admin.SetAccountStatusInput) (domain.User, error) {

@@ -47,14 +47,10 @@ type transactionPageResponse struct {
 func newTransactionPageResponse(page wallet.TransactionPage) transactionPageResponse {
 	data := make([]transactionResponse, len(page.Transactions))
 	for i, t := range page.Transactions {
-		direction := directionDebit
-		if t.Type.IsCredit() {
-			direction = directionCredit
-		}
 		data[i] = transactionResponse{
 			ID:           t.ID,
 			Type:         string(t.Type),
-			Direction:    direction,
+			Direction:    transactionDirection(t.Type),
 			Amount:       t.Amount.String(),
 			BalanceAfter: t.BalanceAfter.String(),
 			Currency:     currencyIDR,
@@ -67,6 +63,14 @@ func newTransactionPageResponse(page wallet.TransactionPage) transactionPageResp
 		res.NextCursor = &page.NextCursor
 	}
 	return res
+}
+
+// transactionDirection menerjemahkan jenis transaksi ke arah pergerakan saldo pemiliknya.
+func transactionDirection(t domain.TransactionType) string {
+	if t.IsCredit() {
+		return directionCredit
+	}
+	return directionDebit
 }
 
 // listTransactions menangani GET /api/v1/wallet/transactions: riwayat ledger wallet milik pemilik
@@ -126,16 +130,10 @@ func (h *walletHandler) listTransactions(c *gin.Context) {
 // writeHistoryError memetakan error usecase riwayat ke response. Setiap filter yang salah punya
 // pesan sendiri, supaya client tahu query mana yang harus diperbaiki.
 func writeHistoryError(c *gin.Context, err error) {
-	if writePageError(c, err) {
+	if writeLedgerFilterError(c, err) {
 		return
 	}
 	switch {
-	case errors.Is(err, domain.ErrInvalidTransactionType):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			"type harus salah satu dari: topup, topup_simulated, transfer_in, transfer_out, payment_in, payment_out, refund_in, refund_out")
-	case errors.Is(err, domain.ErrInvalidTimeRange):
-		writeError(c, http.StatusBadRequest, codeValidationError,
-			`from dan to harus timestamp RFC3339 dengan zona waktu, mis. "2026-11-01T00:00:00+07:00" (tanda + dikirim sebagai %2B), dan from harus sebelum to`)
 	case errors.Is(err, domain.ErrUserInactive):
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 	case errors.Is(err, domain.ErrWalletNotFound):
@@ -145,6 +143,26 @@ func writeHistoryError(c *gin.Context, err error) {
 		logger.FromContext(c.Request.Context()).Error("list transactions failed", zap.Error(err))
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
+}
+
+// writeLedgerFilterError menulis 400 untuk filter daftar ledger yang tidak sah (aturan ledgerfilter:
+// type, from/to, limit, cursor) dan mengembalikan true. Dipakai riwayat wallet dan daftar transaksi
+// admin, supaya pesannya sama. Hasil false berarti err bukan error filter dan belum ada yang ditulis.
+func writeLedgerFilterError(c *gin.Context, err error) bool {
+	if writePageError(c, err) {
+		return true
+	}
+	switch {
+	case errors.Is(err, domain.ErrInvalidTransactionType):
+		writeError(c, http.StatusBadRequest, codeValidationError,
+			"type harus salah satu dari: topup, topup_simulated, transfer_in, transfer_out, payment_in, payment_out, refund_in, refund_out")
+	case errors.Is(err, domain.ErrInvalidTimeRange):
+		writeError(c, http.StatusBadRequest, codeValidationError,
+			`from dan to harus timestamp RFC3339 dengan zona waktu, mis. "2026-11-01T00:00:00+07:00" (tanda + dikirim sebagai %2B), dan from harus sebelum to`)
+	default:
+		return false
+	}
+	return true
 }
 
 // writePageError menulis 400 untuk limit atau cursor yang tidak sah (aturan keyset) dan mengembalikan

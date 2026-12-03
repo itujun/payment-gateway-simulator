@@ -24,13 +24,15 @@ var (
 
 // Service menjalankan aksi panel admin.
 type Service struct {
-	users    domain.UserRepository
-	accounts domain.AccountRepository
+	users        domain.UserRepository
+	accounts     domain.AccountRepository
+	transactions domain.AdminTransactionRepository
 }
 
-// NewService membuat Service. Di production keduanya diisi *postgres.UserRepository.
-func NewService(users domain.UserRepository, accounts domain.AccountRepository) *Service {
-	return &Service{users: users, accounts: accounts}
+// NewService membuat Service. Di production users dan accounts diisi *postgres.UserRepository,
+// transactions diisi *postgres.WalletRepository.
+func NewService(users domain.UserRepository, accounts domain.AccountRepository, transactions domain.AdminTransactionRepository) *Service {
+	return &Service{users: users, accounts: accounts, transactions: transactions}
 }
 
 // ListAccountsInput adalah permintaan daftar akun. Semua filter masih berupa teks dari query string;

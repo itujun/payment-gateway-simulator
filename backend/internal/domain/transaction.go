@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,7 +60,10 @@ type Transaction struct {
 	// ReferenceID mengaitkan baris-baris dari satu event (mis. dua sisi transfer).
 	// Satu event tidak bisa tercatat dua kali dengan jenis yang sama (UNIQUE (reference_id, type)).
 	ReferenceID uuid.UUID
-	CreatedAt   time.Time
+	// PaymentRequestID terisi hanya untuk payment_* dan refund_*: invoice yang dibayar atau di-refund
+	// (constraint chk_transactions_payment_request).
+	PaymentRequestID *uuid.UUID
+	CreatedAt        time.Time
 }
 
 // TransactionFilter memilih baris riwayat milik satu pemilik. Field kosong berarti tidak dibatasi.
@@ -73,4 +77,28 @@ type TransactionFilter struct {
 	Cursor *Cursor
 	// Limit adalah jumlah baris maksimal, selalu lebih dari nol.
 	Limit int
+}
+
+// AdminTransactionFilter memilih baris di daftar transaksi admin: filter riwayat biasa, ditambah
+// pemilik yang boleh dipilih bebas karena admin melihat seluruh platform.
+type AdminTransactionFilter struct {
+	// WalletID dan MerchantID nil berarti semua pemilik. Usecase tidak pernah mengisi keduanya.
+	WalletID   *uuid.UUID
+	MerchantID *uuid.UUID
+	TransactionFilter
+}
+
+// AdminTransaction adalah satu baris ledger di daftar admin, beserta email akun pemiliknya
+// (pemilik wallet atau akun merchant), supaya admin tidak perlu mencocokkan ID sendiri.
+type AdminTransaction struct {
+	Transaction
+	OwnerEmail string
+}
+
+// AdminTransactionRepository adalah akses admin ke ledger seluruh platform.
+// Implementasinya *postgres.WalletRepository.
+type AdminTransactionRepository interface {
+	// ListAdminTransactions membaca satu halaman ledger yang cocok dengan filter, terbaru lebih dulu
+	// (created_at lalu id, menurun), beserta email pemilik. Tanpa lock.
+	ListAdminTransactions(ctx context.Context, filter AdminTransactionFilter) ([]AdminTransaction, error)
 }

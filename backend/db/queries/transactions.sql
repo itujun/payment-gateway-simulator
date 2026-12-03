@@ -46,3 +46,27 @@ RETURNING *;
 SELECT *
 FROM transactions
 WHERE payment_request_id = @payment_request_id::uuid AND type = @type;
+
+-- name: ListAdminTransactions :many
+-- Daftar transaksi admin (T2.17d): satu halaman seluruh ledger, terbaru lebih dulu, beserta email
+-- pemiliknya. Tepat satu dari wallet_id dan merchant_id terisi (chk_exactly_one_owner), jadi tepat
+-- satu LEFT JOIN yang menemukan barisnya, dan COALESCE memilih user pemilik wallet atau merchant itu.
+-- Filter NULL berarti tidak dibatasi. Batas waktu dan keyset memakai pola COALESCE yang sama dengan
+-- ListWalletTransactions, supaya idx_transactions_created_at tetap dipakai untuk melompat.
+SELECT sqlc.embed(t), u.email AS owner_email
+FROM transactions AS t
+LEFT JOIN wallets AS w ON w.id = t.wallet_id
+LEFT JOIN merchants AS m ON m.id = t.merchant_id
+JOIN users AS u ON u.id = COALESCE(w.user_id, m.user_id)
+WHERE (sqlc.narg('wallet_id')::uuid IS NULL OR t.wallet_id = sqlc.narg('wallet_id'))
+  AND (sqlc.narg('merchant_id')::uuid IS NULL OR t.merchant_id = sqlc.narg('merchant_id'))
+  AND (sqlc.narg('types')::text[] IS NULL OR t.type = ANY (sqlc.narg('types')::text[]))
+  AND t.created_at >= COALESCE(sqlc.narg('created_from')::timestamptz, '-infinity')
+  AND t.created_at < COALESCE(sqlc.narg('created_to')::timestamptz, 'infinity')
+  AND t.created_at <= COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity')
+  AND (t.created_at, t.id) < (
+      COALESCE(sqlc.narg('before_created_at')::timestamptz, 'infinity'),
+      COALESCE(sqlc.narg('before_id')::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')
+  )
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT sqlc.arg('row_limit');

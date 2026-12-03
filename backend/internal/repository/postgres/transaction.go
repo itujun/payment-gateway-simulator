@@ -23,13 +23,7 @@ func (r *WalletRepository) ListWalletTransactions(ctx context.Context, walletID 
 		CreatedTo:   f.To,
 		RowLimit:    int32(f.Limit),
 	}
-	// Slice nil dikirim pgx sebagai NULL, yang di query berarti semua jenis.
-	if len(f.Types) > 0 {
-		params.Types = make([]string, len(f.Types))
-		for i, t := range f.Types {
-			params.Types[i] = string(t)
-		}
-	}
+	params.Types = typeNames(f.Types)
 	if f.Cursor != nil {
 		params.BeforeCreatedAt = &f.Cursor.CreatedAt
 		params.BeforeID = &f.Cursor.ID
@@ -48,6 +42,54 @@ func (r *WalletRepository) ListWalletTransactions(ctx context.Context, walletID 
 	return transactions, nil
 }
 
+// ListAdminTransactions membaca satu halaman ledger seluruh platform untuk panel admin. Sama dengan
+// riwayat wallet: tanpa transaction dan lock, karena ledger tidak pernah diubah.
+func (r *WalletRepository) ListAdminTransactions(ctx context.Context, f domain.AdminTransactionFilter) ([]domain.AdminTransaction, error) {
+	// Limit selalu dari usecase. Nol atau negatif adalah bug pemanggil, bukan "tanpa batas".
+	if f.Limit < 1 || f.Limit > math.MaxInt32 {
+		return nil, fmt.Errorf("list admin transactions: invalid limit %d", f.Limit)
+	}
+	params := sqlcgen.ListAdminTransactionsParams{
+		WalletID:    f.WalletID,
+		MerchantID:  f.MerchantID,
+		Types:       typeNames(f.Types),
+		CreatedFrom: f.From,
+		CreatedTo:   f.To,
+		RowLimit:    int32(f.Limit),
+	}
+	if f.Cursor != nil {
+		params.BeforeCreatedAt = &f.Cursor.CreatedAt
+		params.BeforeID = &f.Cursor.ID
+	}
+
+	rows, err := sqlcgen.New(r.pool).ListAdminTransactions(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list admin transactions: %w", err)
+	}
+	transactions := make([]domain.AdminTransaction, len(rows))
+	for i, row := range rows {
+		t, err := toDomainTransaction(row.Transaction)
+		if err != nil {
+			return nil, err
+		}
+		transactions[i] = domain.AdminTransaction{Transaction: t, OwnerEmail: row.OwnerEmail}
+	}
+	return transactions, nil
+}
+
+// typeNames mengubah filter jenis menjadi teks untuk query. Filter kosong menjadi slice nil, yang
+// dikirim pgx sebagai NULL dan di query berarti semua jenis.
+func typeNames(types []domain.TransactionType) []string {
+	if len(types) == 0 {
+		return nil
+	}
+	names := make([]string, len(types))
+	for i, t := range types {
+		names[i] = string(t)
+	}
+	return names
+}
+
 // toDomainTransaction menyalin baris transactions ke entitas domain. Error hanya muncul bila
 // uangnya tidak bisa diubah ke Money tanpa kehilangan nilai.
 func toDomainTransaction(row sqlcgen.Transaction) (domain.Transaction, error) {
@@ -60,13 +102,14 @@ func toDomainTransaction(row sqlcgen.Transaction) (domain.Transaction, error) {
 		return domain.Transaction{}, fmt.Errorf("transaction %s balance after: %w", row.ID, err)
 	}
 	return domain.Transaction{
-		ID:           row.ID,
-		WalletID:     row.WalletID,
-		MerchantID:   row.MerchantID,
-		Type:         domain.TransactionType(row.Type),
-		Amount:       amount,
-		BalanceAfter: balanceAfter,
-		ReferenceID:  row.ReferenceID,
-		CreatedAt:    row.CreatedAt.UTC(),
+		ID:               row.ID,
+		WalletID:         row.WalletID,
+		MerchantID:       row.MerchantID,
+		Type:             domain.TransactionType(row.Type),
+		Amount:           amount,
+		BalanceAfter:     balanceAfter,
+		ReferenceID:      row.ReferenceID,
+		PaymentRequestID: row.PaymentRequestID,
+		CreatedAt:        row.CreatedAt.UTC(),
 	}, nil
 }

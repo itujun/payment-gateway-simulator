@@ -8,6 +8,132 @@
     },
     "basePath": "/api/v1",
     "paths": {
+        "/admin/transactions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns ledger entries of every wallet and merchant, newest first, one page at a time, with the owner of each entry.\nwallet_id and merchant_id narrow the list to one owner (IDs from GET /admin/users); send at most one. An unknown ID returns an empty page.\nTo get the next page, send next_cursor from the previous page as cursor (keep the same filters). URL-encode from and to: a \"+\" in a time zone must be sent as %2B.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List all transactions (admin)",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "topup",
+                                "topup_simulated",
+                                "transfer_in",
+                                "transfer_out",
+                                "payment_in",
+                                "payment_out",
+                                "refund_in",
+                                "refund_out"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by type; repeat to match any of several",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only entries of this wallet",
+                        "name": "wallet_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only entries of this merchant",
+                        "name": "merchant_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Inclusive lower bound, RFC3339 with time zone",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Exclusive upper bound, RFC3339 with time zone",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Entries per page",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor from the previous page; omit for the first page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminTransactionPage"
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not an admin account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/users": {
             "get": {
                 "security": [
@@ -2428,6 +2554,128 @@
                 "updated_at": {
                     "type": "string",
                     "format": "date-time"
+                }
+            }
+        },
+        "AdminLedgerOwner": {
+            "type": "object",
+            "required": [
+                "email",
+                "id",
+                "kind"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "budi@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "wallet",
+                        "merchant"
+                    ]
+                }
+            }
+        },
+        "AdminTransaction": {
+            "type": "object",
+            "required": [
+                "amount",
+                "balance_after",
+                "created_at",
+                "currency",
+                "direction",
+                "id",
+                "owner",
+                "payment_id",
+                "reference_id",
+                "type"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "balance_after": {
+                    "type": "string",
+                    "example": "125000.00"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "credit",
+                        "debit"
+                    ],
+                    "example": "credit"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "owner": {
+                    "$ref": "#/definitions/AdminLedgerOwner"
+                },
+                "payment_id": {
+                    "description": "PaymentID adalah invoice yang dibayar atau di-refund; null untuk top-up dan transfer.",
+                    "type": "string",
+                    "format": "uuid",
+                    "x-nullable": true
+                },
+                "reference_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "topup",
+                        "topup_simulated",
+                        "transfer_in",
+                        "transfer_out",
+                        "payment_in",
+                        "payment_out",
+                        "refund_in",
+                        "refund_out"
+                    ],
+                    "example": "payment_in"
+                }
+            }
+        },
+        "AdminTransactionPage": {
+            "type": "object",
+            "required": [
+                "data",
+                "next_cursor"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data selalu array, juga saat kosong, supaya client tidak perlu memeriksa null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AdminTransaction"
+                    }
+                },
+                "next_cursor": {
+                    "description": "NextCursor null berarti halaman terakhir. Selain itu kirim sebagai query cursor untuk halaman berikutnya.",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "MjAyNi0xMi0wM1QwMzowMDowMC41Wl8wMTlhY2IyZC0yZjQ3LTdlODgtOTM4Mi03ZTZmNWE0YjMzYjM"
                 }
             }
         },

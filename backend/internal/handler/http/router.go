@@ -225,6 +225,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	// Mengubah status akun bersifat idempoten (status yang sama dikirim ulang = hasil sama) dan tidak
 	// memindahkan uang, jadi tanpa Idempotency-Key, seperti PATCH callback-url.
 	adminRoutes.PATCH("/users/:id/status", limit(ruleAdminWriteUser, middleware.ByUser), adminHandler.setAccountStatus)
+	adminRoutes.GET("/transactions", limit(ruleUserRead, middleware.ByUser), adminHandler.listTransactions)
 
 	return router, nil
 }

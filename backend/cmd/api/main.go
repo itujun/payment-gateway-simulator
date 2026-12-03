@@ -150,7 +150,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Merchant:             merchant.NewService(merchantRepo, issuer, merchant.Config{Callback: callbackPolicy}),
 		Payment:              paymentService,
 		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
-		Admin:                admin.NewService(userRepo, userRepo),
+		Admin:                admin.NewService(userRepo, userRepo, walletRepo),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		APIKeys:              merchantRepo,

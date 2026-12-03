@@ -130,6 +130,7 @@ var routePolicy = map[string]policy{
 
 	"GET /api/v1/admin/users":              {roles: adminOnly, limits: limited("user-read")},
 	"PATCH /api/v1/admin/users/:id/status": {roles: adminOnly, limits: limited("admin-write-user")},
+	"GET /api/v1/admin/transactions":       {roles: adminOnly, limits: limited("user-read")},
 }
 
 // testAPIKey adalah satu-satunya API key yang dikenal fakeAPIKeys.
