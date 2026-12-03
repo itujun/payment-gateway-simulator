@@ -76,3 +76,34 @@ func (s *Service) ListWebhooks(ctx context.Context, in ListWebhooksInput) (Webho
 	})
 	return WebhookPage{Webhooks: rows, NextCursor: next}, nil
 }
+
+// RetryWebhookInput adalah permintaan mengirim ulang satu event webhook.
+type RetryWebhookInput struct {
+	// AdminUserID selalu dari access token.
+	AdminUserID uuid.UUID
+	// WebhookID adalah ID event dari daftar webhook, dari path.
+	WebhookID uuid.UUID
+}
+
+// RetryWebhook menjadwalkan ulang event failed untuk dikirim sekarang, lalu membangunkan worker
+// pengiriman. Pengiriman tetap dikerjakan worker (lease, tanda tangan, perlindungan SSRF), jadi admin
+// mendapat jawaban sebelum merchant dihubungi: hasilnya terlihat di daftar webhook. Ini satu
+// percobaan tambahan; bila gagal lagi, event langsung kembali failed. Error:
+//   - domain.ErrUserNotFound / domain.ErrUserInactive: admin pemanggil hilang atau nonaktif,
+//   - domain.ErrWebhookNotFound: event tidak ada,
+//   - domain.ErrWebhookNotRetryable: status event bukan failed,
+//   - error lain dari repository.
+func (s *Service) RetryWebhook(ctx context.Context, in RetryWebhookInput) (domain.AdminWebhook, error) {
+	if err := s.requireActiveAdmin(ctx, in.AdminUserID); err != nil {
+		return domain.AdminWebhook{}, err
+	}
+	webhook, err := s.webhooks.RetryFailedWebhook(ctx, in.WebhookID)
+	if err != nil {
+		return domain.AdminWebhook{}, err
+	}
+	// Tanpa bel, event tetap terkirim di putaran worker berikutnya (paling lama WEBHOOK_POLL_INTERVAL).
+	if s.retried != nil {
+		s.retried.Notify()
+	}
+	return webhook, nil
+}

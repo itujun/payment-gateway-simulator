@@ -43,7 +43,7 @@ func TestListTransactions(t *testing.T) {
 	walletID := uuid.MustParse("019a0000-0000-7000-8000-0000000000a1")
 	cursor := keyset.Encode(domain.Cursor{CreatedAt: time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC), ID: uuid.New()})
 
-	page, err := NewService(activeAdmin(), nil, transactions, nil).ListTransactions(context.Background(), ListTransactionsInput{
+	page, err := NewService(activeAdmin(), nil, transactions, nil, nil).ListTransactions(context.Background(), ListTransactionsInput{
 		AdminUserID: testAdminID,
 		WalletID:    walletID.String(),
 		Input: ledgerfilter.Input{
@@ -85,7 +85,7 @@ func TestListTransactions(t *testing.T) {
 
 func TestListTransactions_Defaults(t *testing.T) {
 	transactions := &fakeTransactions{rows: transactionsAt(2)}
-	page, err := NewService(activeAdmin(), nil, transactions, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
+	page, err := NewService(activeAdmin(), nil, transactions, nil, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
 	if err != nil {
 		t.Fatalf("ListTransactions: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestListTransactions_Defaults(t *testing.T) {
 func TestListTransactions_MerchantOwner(t *testing.T) {
 	transactions := &fakeTransactions{}
 	merchantID := uuid.MustParse("019a0000-0000-7000-8000-0000000000b1")
-	_, err := NewService(activeAdmin(), nil, transactions, nil).ListTransactions(context.Background(), ListTransactionsInput{
+	_, err := NewService(activeAdmin(), nil, transactions, nil, nil).ListTransactions(context.Background(), ListTransactionsInput{
 		AdminUserID: testAdminID, MerchantID: merchantID.String(),
 	})
 	if err != nil {
@@ -135,7 +135,7 @@ func TestListTransactions_RejectsBeforeDatabase(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			users, transactions := activeAdmin(), &fakeTransactions{}
 			tt.in.AdminUserID = testAdminID
-			_, err := NewService(users, nil, transactions, nil).ListTransactions(context.Background(), tt.in)
+			_, err := NewService(users, nil, transactions, nil, nil).ListTransactions(context.Background(), tt.in)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -160,7 +160,7 @@ func TestListTransactions_AdminChecks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			transactions := &fakeTransactions{rows: transactionsAt(1)}
-			_, err := NewService(tt.users, nil, transactions, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
+			_, err := NewService(tt.users, nil, transactions, nil, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -173,7 +173,7 @@ func TestListTransactions_AdminChecks(t *testing.T) {
 
 func TestListTransactions_RepositoryError(t *testing.T) {
 	dbErr := errors.New("connection refused")
-	_, err := NewService(activeAdmin(), nil, &fakeTransactions{err: dbErr}, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
+	_, err := NewService(activeAdmin(), nil, &fakeTransactions{err: dbErr}, nil, nil).ListTransactions(context.Background(), ListTransactionsInput{AdminUserID: testAdminID})
 	if !errors.Is(err, dbErr) {
 		t.Errorf("err = %v, want %v", err, dbErr)
 	}

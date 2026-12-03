@@ -227,6 +227,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	adminRoutes.PATCH("/users/:id/status", limit(ruleAdminWriteUser, middleware.ByUser), adminHandler.setAccountStatus)
 	adminRoutes.GET("/transactions", limit(ruleUserRead, middleware.ByUser), adminHandler.listTransactions)
 	adminRoutes.GET("/webhooks", limit(ruleUserRead, middleware.ByUser), adminHandler.listWebhooks)
+	// Kirim ulang hanya menjadwalkan event failed (failed → retrying) dan tidak memindahkan uang.
+	// Mengulang request sesudah berhasil dijawab 409, jadi tanpa Idempotency-Key.
+	adminRoutes.POST("/webhooks/:id/retry", limit(ruleAdminWriteUser, middleware.ByUser), adminHandler.retryWebhook)
 
 	return router, nil
 }

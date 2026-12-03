@@ -96,6 +96,13 @@ var ErrWebhookLeaseLost = errors.New("webhook lease lost")
 // cloud). Mengulang tidak menolong, jadi pengiriman dianggap gagal permanen tanpa retry (T2.7).
 var ErrWebhookTargetInvalid = errors.New("webhook target invalid")
 
+// ErrWebhookNotFound berarti event webhook dengan ID itu tidak ada.
+var ErrWebhookNotFound = errors.New("webhook not found")
+
+// ErrWebhookNotRetryable berarti event tidak bisa dikirim ulang manual karena statusnya bukan failed:
+// masih menunggu atau sedang dicoba worker (pending/retrying), atau sudah terkirim (delivered).
+var ErrWebhookNotRetryable = errors.New("webhook not retryable")
+
 // WebhookRepository adalah outbox webhook dari sisi worker pengiriman. Event ditulis oleh
 // transaction pemicunya (mis. Checkout), bukan lewat interface ini.
 type WebhookRepository interface {
@@ -146,4 +153,8 @@ type AdminWebhookRepository interface {
 	// ListAdminWebhooks membaca satu halaman event yang cocok dengan filter, terbaru lebih dulu
 	// (created_at lalu id, menurun), beserta nama merchant. Tanpa lock dan tanpa payload.
 	ListAdminWebhooks(ctx context.Context, filter AdminWebhookFilter) ([]AdminWebhook, error)
+	// RetryFailedWebhook menjadwalkan ulang event failed untuk dikirim worker sekarang (status
+	// retrying), tanpa mengubah AttemptCount. Error: ErrWebhookNotFound bila event tidak ada,
+	// ErrWebhookNotRetryable bila statusnya bukan failed.
+	RetryFailedWebhook(ctx context.Context, id uuid.UUID) (AdminWebhook, error)
 }

@@ -76,7 +76,7 @@ func TestListAccounts(t *testing.T) {
 	accounts := &fakeAccounts{rows: rows}
 	cursor := keyset.Encode(domain.Cursor{CreatedAt: time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC), ID: uuid.New()})
 
-	page, err := NewService(activeAdmin(), accounts, nil, nil).ListAccounts(context.Background(), ListAccountsInput{
+	page, err := NewService(activeAdmin(), accounts, nil, nil, nil).ListAccounts(context.Background(), ListAccountsInput{
 		AdminUserID: testAdminID, Role: "merchant", Query: "  TOKO_ ", Limit: "2", Cursor: cursor,
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestListAccounts(t *testing.T) {
 func TestListAccounts_Defaults(t *testing.T) {
 	accounts := &fakeAccounts{rows: accountsAt(2)}
 
-	page, err := NewService(activeAdmin(), accounts, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
+	page, err := NewService(activeAdmin(), accounts, nil, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
 	if err != nil {
 		t.Fatalf("ListAccounts: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestListAccounts_RejectsBeforeDatabase(t *testing.T) {
 			users, accounts := activeAdmin(), &fakeAccounts{}
 			tt.in.AdminUserID = testAdminID
 
-			_, err := NewService(users, accounts, nil, nil).ListAccounts(context.Background(), tt.in)
+			_, err := NewService(users, accounts, nil, nil, nil).ListAccounts(context.Background(), tt.in)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -153,7 +153,7 @@ func TestListAccounts_RejectsBeforeDatabase(t *testing.T) {
 
 // Potongan sepanjang email terpanjang yang sah masih diterima; panjang dihitung per karakter.
 func TestListAccounts_AcceptsLongestQuery(t *testing.T) {
-	_, err := NewService(activeAdmin(), &fakeAccounts{}, nil, nil).ListAccounts(context.Background(), ListAccountsInput{
+	_, err := NewService(activeAdmin(), &fakeAccounts{}, nil, nil, nil).ListAccounts(context.Background(), ListAccountsInput{
 		AdminUserID: testAdminID, Query: strings.Repeat("é", 254),
 	})
 	if err != nil {
@@ -176,7 +176,7 @@ func TestListAccounts_AdminChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			accounts := &fakeAccounts{rows: accountsAt(1)}
 
-			_, err := NewService(tt.users, accounts, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
+			_, err := NewService(tt.users, accounts, nil, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -190,7 +190,7 @@ func TestListAccounts_AdminChecks(t *testing.T) {
 func TestListAccounts_RepositoryError(t *testing.T) {
 	dbErr := errors.New("connection refused")
 
-	_, err := NewService(activeAdmin(), &fakeAccounts{err: dbErr}, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
+	_, err := NewService(activeAdmin(), &fakeAccounts{err: dbErr}, nil, nil, nil).ListAccounts(context.Background(), ListAccountsInput{AdminUserID: testAdminID})
 	if !errors.Is(err, dbErr) {
 		t.Errorf("err = %v, want %v", err, dbErr)
 	}

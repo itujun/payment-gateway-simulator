@@ -3,15 +3,25 @@
 package httphandler
 
 import (
+	"bytes"
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/webhook"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/webhookevent"
 )
 
-// Test di file ini membaca outbox webhook lewat panel admin setelah event ditulis checkout asli. Worker
-// pengiriman tidak berjalan di test alur, jadi event tetap pending; event yang "menyerah" ditandai
-// failed langsung di database, seperti hasil worker setelah percobaan terakhir.
+// Test di file ini membaca outbox webhook lewat panel admin setelah event ditulis checkout asli. Daftar
+// webhook tidak menjalankan worker, jadi event tetap pending dan event yang "menyerah" ditandai failed
+// langsung di database. Alur kirim ulang menjalankan worker asli dengan server merchant tiruan.
 
 const adminWebhooksFlowPath = "/api/v1/admin/webhooks"
 
@@ -155,4 +165,113 @@ func TestAdminWebhooksFlow_Rejected(t *testing.T) {
 	flow.setActive(admin.user.ID, false)
 	flow.expectRejected(flow.send(call{method: http.MethodGet, path: adminWebhooksFlowPath, accessToken: admin.access}),
 		http.StatusForbidden, "ACCOUNT_DISABLED", "disabled admin")
+}
+
+// flowSender menggantikan server merchant: menjawab status yang diatur dan mencatat event ID setiap
+// kiriman. Sisanya (outbox, klaim, tanda tangan, penyimpanan hasil) dijalankan kode asli.
+type flowSender struct {
+	status   int
+	eventIDs []string
+}
+
+func (s *flowSender) Send(_ context.Context, _ string, header http.Header, _ []byte) (int, error) {
+	s.eventIDs = append(s.eventIDs, header.Get(webhookevent.HeaderEventID))
+	return s.status, nil
+}
+
+// newFlowDeliverer merakit worker webhook asli di atas database test alur, dengan satu percobaan per
+// event supaya kegagalan pertama langsung menjadi failed. Issuer memakai kunci yang sama dengan
+// newAuthFlow, jadi secret merchant hasil register bisa dibuka.
+func (f authFlow) newFlowDeliverer(sender *flowSender) *webhook.Service {
+	f.t.Helper()
+	issuer, err := credential.NewIssuer(bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		f.t.Fatalf("NewIssuer: %v", err)
+	}
+	return webhook.NewService(postgres.NewWebhookRepository(f.pool), sender, issuer,
+		webhook.Config{Lease: time.Minute, MaxAttempts: 1, RetryBase: time.Second})
+}
+
+// deliver menjalankan satu putaran worker dan mewajibkan tepat want event dicoba.
+func (f authFlow) deliver(d *webhook.Service, want int, step string) {
+	f.t.Helper()
+	n, err := d.DeliverDue(f.t.Context(), 10, 2)
+	if err != nil || n != want {
+		f.t.Fatalf("%s: DeliverDue = %d, %v; want %d attempted", step, n, err, want)
+	}
+}
+
+func (f authFlow) retryWebhook(accessToken, id string) *httptest.ResponseRecorder {
+	return f.send(call{method: http.MethodPost, path: adminWebhooksFlowPath + "/" + id + "/retry", accessToken: accessToken})
+}
+
+func TestAdminWebhookRetryFlow(t *testing.T) {
+	flow := newAuthFlow(t)
+	admin := flow.adminSession("admin@paywaysim.id")
+	budi := flow.party("budi@example.com")
+	flow.setBalance(budi, "50000.00")
+	toko := flow.merchant("toko@example.com")
+	sender := &flowSender{status: http.StatusInternalServerError}
+	deliverer := flow.newFlowDeliverer(sender)
+
+	// 1. Budi membayar; worker mencoba sekali, merchant menjawab 500, event menyerah.
+	invoice := flow.invoice(toko, "10000")
+	flow.expect(flow.pay(budi, invoice, "r-1"), http.StatusCreated, "1. pay")
+	flow.deliver(deliverer, 1, "1. first attempt")
+	failed := flow.adminWebhooks(admin.access, url.Values{"status": {"failed"}}, "1. failed list")
+	if len(failed.Data) != 1 || failed.Data[0].PaymentID != invoice || failed.Data[0].AttemptCount != 1 ||
+		failed.Data[0].ResponseStatusCode == nil || *failed.Data[0].ResponseStatusCode != 500 {
+		t.Fatalf("1. failed events = %+v, want the invoice's event after one 500", failed.Data)
+	}
+	event := failed.Data[0]
+
+	// 2. Admin mengirim ulang: event dijadwalkan sekarang, percobaan tetap terhitung.
+	rec := flow.retryWebhook(admin.access, event.ID)
+	flow.expect(rec, http.StatusOK, "2. retry")
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("2. Cache-Control = %q, want no-store", got)
+	}
+	retried := decode[flowAdminWebhook](t, rec)
+	if retried.ID != event.ID || retried.Status != "retrying" || retried.AttemptCount != 1 || retried.NextRetryAt == nil ||
+		retried.LastError == nil || *retried.LastError != "merchant answered HTTP 500" {
+		t.Errorf("2. retried = %+v, want retrying with attempt 1 and the last error kept", retried)
+	}
+	// Menekan lagi sebelum worker mengirim: sudah bukan failed.
+	flow.expectRejected(flow.retryWebhook(admin.access, event.ID), http.StatusConflict, "WEBHOOK_NOT_RETRYABLE", "2. retry twice")
+	if got := flow.adminWebhooks(admin.access, url.Values{"status": {"failed"}}, "2. failed list"); len(got.Data) != 0 {
+		t.Errorf("2. failed events = %v, want none", webhookPayments(got))
+	}
+
+	// 3. Merchant sudah pulih; putaran worker berikutnya mengirim event yang sama (ID sama) dan berhasil.
+	sender.status = http.StatusOK
+	flow.deliver(deliverer, 1, "3. extra attempt")
+	if len(sender.eventIDs) != 2 || sender.eventIDs[0] != event.ID || sender.eventIDs[1] != event.ID {
+		t.Errorf("3. sent event IDs = %v, want %s twice", sender.eventIDs, event.ID)
+	}
+	delivered := flow.adminWebhooks(admin.access, nil, "3. list").Data[0]
+	if delivered.Status != "delivered" || delivered.AttemptCount != 2 || delivered.NextRetryAt != nil ||
+		delivered.ResponseStatusCode == nil || *delivered.ResponseStatusCode != 200 {
+		t.Errorf("3. event = %+v, want delivered on attempt 2", delivered)
+	}
+
+	// 4. Event yang sudah terkirim tidak bisa dikirim ulang; ID yang tidak dikenal 404.
+	flow.expectRejected(flow.retryWebhook(admin.access, event.ID), http.StatusConflict, "WEBHOOK_NOT_RETRYABLE", "4. delivered")
+	flow.expectRejected(flow.retryWebhook(admin.access, uuid.NewString()), http.StatusNotFound, "WEBHOOK_NOT_FOUND", "4. unknown id")
+}
+
+func TestAdminWebhookRetryFlow_Rejected(t *testing.T) {
+	flow := newAuthFlow(t)
+	admin := flow.adminSession("admin@paywaysim.id")
+	budi := flow.party("budi@example.com")
+	toko := flow.merchant("toko@example.com")
+	id := uuid.NewString()
+
+	flow.expectRejected(flow.retryWebhook("", id), http.StatusUnauthorized, "UNAUTHORIZED", "no token")
+	flow.expectRejected(flow.retryWebhook(budi.access, id), http.StatusForbidden, "FORBIDDEN", "user token")
+	// Merchant tidak bisa memicu kirim ulang sendiri; retry otomatis worker sudah berjalan untuknya.
+	flow.expectRejected(flow.retryWebhook(toko.access, id), http.StatusForbidden, "FORBIDDEN", "merchant token")
+	flow.expectRejected(flow.retryWebhook(admin.access, "bukan-uuid"), http.StatusBadRequest, "VALIDATION_ERROR", "id not a uuid")
+
+	flow.setActive(admin.user.ID, false)
+	flow.expectRejected(flow.retryWebhook(admin.access, id), http.StatusForbidden, "ACCOUNT_DISABLED", "disabled admin")
 }

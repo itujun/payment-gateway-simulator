@@ -35,6 +35,10 @@ type fakeAdminService struct {
 	webhooks     admin.WebhookPage
 	webhooksWith *admin.ListWebhooksInput
 
+	retryWebhook domain.AdminWebhook
+	retryErr     error
+	retryWith    *admin.RetryWebhookInput
+
 	statusUser domain.User
 	statusErr  error
 	statusWith *admin.SetAccountStatusInput
@@ -48,6 +52,11 @@ func (f *fakeAdminService) ListTransactions(_ context.Context, in admin.ListTran
 func (f *fakeAdminService) ListWebhooks(_ context.Context, in admin.ListWebhooksInput) (admin.WebhookPage, error) {
 	f.webhooksWith = &in
 	return f.webhooks, f.err
+}
+
+func (f *fakeAdminService) RetryWebhook(_ context.Context, in admin.RetryWebhookInput) (domain.AdminWebhook, error) {
+	f.retryWith = &in
+	return f.retryWebhook, f.retryErr
 }
 
 func (f *fakeAdminService) SetAccountStatus(_ context.Context, in admin.SetAccountStatusInput) (domain.User, error) {

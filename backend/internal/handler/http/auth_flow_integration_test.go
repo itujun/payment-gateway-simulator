@@ -217,7 +217,7 @@ func newAuthFlow(t *testing.T) authFlow {
 			payment.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
 		// Tanpa notifier: test alur tidak menjalankan worker webhook, event cukup dicek di outbox.
 		Refund:       refund.NewService(merchants, postgres.NewRefundRepository(pool), nil),
-		Admin:        admin.NewService(users, users, wallets, postgres.NewWebhookRepository(pool)),
+		Admin:        admin.NewService(users, users, wallets, postgres.NewWebhookRepository(pool), nil),
 		Topup:        wallet.NewTopupService(wallets, postgres.NewTopupRepository(pool), gateway),
 		AccessTokens: tokens,
 		APIKeys:      merchants,

@@ -47,7 +47,8 @@ var (
 	// akun merchant sudah longgar (angka PaySim).
 	ruleMerchantSettingsUser = ratelimit.Rule{Name: "merchant-settings-user", Limit: 30, Period: time.Hour}
 	// Aksi tulis panel admin (ubah status akun, kirim ulang webhook T2.17e), dihitung per akun admin.
-	// 60 per menit cukup untuk admin yang menonaktifkan banyak akun satu per satu (angka PaySim).
+	// 60 per menit cukup untuk admin yang menonaktifkan banyak akun atau mengirim ulang banyak webhook
+	// satu per satu (angka PaySim).
 	ruleAdminWriteUser = ratelimit.Rule{Name: "admin-write-user", Limit: 60, Period: time.Minute}
 	// Create payment request menulis satu baris invoice per request. Dihitung per akun merchant
 	// (ByUser), dan dipakai bersama oleh Payment API (API key) dan dashboard (JWT): pindah pintu

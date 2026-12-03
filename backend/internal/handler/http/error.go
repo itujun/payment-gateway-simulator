@@ -31,6 +31,8 @@ const (
 	codeNotRefundable       = "PAYMENT_NOT_REFUNDABLE"
 	codeUserNotFound        = "USER_NOT_FOUND"
 	codeAdminProtected      = "ADMIN_ACCOUNT_PROTECTED"
+	codeWebhookNotFound     = "WEBHOOK_NOT_FOUND"
+	codeWebhookNotRetryable = "WEBHOOK_NOT_RETRYABLE"
 	codeIdempotencyReused   = apierror.CodeIdempotencyKeyReused
 	codeUnauthorized        = apierror.CodeUnauthorized
 	codePayloadTooLarge     = apierror.CodePayloadTooLarge

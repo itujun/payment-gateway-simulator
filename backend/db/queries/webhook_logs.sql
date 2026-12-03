@@ -59,3 +59,28 @@ WHERE (sqlc.narg('status')::text IS NULL OR w.status = sqlc.narg('status'))
   )
 ORDER BY w.created_at DESC, w.id DESC
 LIMIT sqlc.arg('row_limit');
+
+-- name: RetryFailedWebhook :one
+-- Kirim ulang manual dari panel admin (T2.17e): event failed dijadwalkan ulang sekarang, lalu worker
+-- yang mengirimnya (lease, tanda tangan, perlindungan SSRF), bukan request admin. Satu statement
+-- bersyarat: dua admin yang menekan bersamaan antre di lock baris, yang kedua membaca ulang status
+-- (sudah retrying) dan mendapat 0 baris. Event failed tidak pernah dipegang worker, jadi tidak ada
+-- pengiriman yang sedang berjalan untuknya.
+-- attempt_count sengaja dipertahankan: nilainya token lease SaveWebhookResult, dan mengembalikannya ke
+-- angka lama bisa membuat hasil worker yang sudah basi diterima lagi. Akibatnya kirim ulang = satu
+-- percobaan tambahan; gagal lagi langsung failed tanpa backoff.
+-- Jadwal memakai now() database, sama dengan event baru (DEFAULT now()).
+-- Kolom yang dikembalikan sama urutannya dengan ListAdminWebhooks, supaya baris hasilnya bisa
+-- dikonversi ke tipe yang sama.
+UPDATE webhook_logs AS w
+SET status = 'retrying', next_retry_at = now(), updated_at = now()
+FROM merchants AS m
+WHERE m.id = w.merchant_id AND w.id = @id AND w.status = 'failed'
+RETURNING w.id, w.merchant_id, w.payment_request_id, w.event_type, w.target_url, w.status,
+    w.attempt_count, w.next_retry_at, w.last_attempted_at, w.response_status_code, w.last_error,
+    w.delivered_at, w.created_at, m.business_name AS merchant_name;
+
+-- name: GetWebhookStatus :one
+-- Dipanggil hanya bila RetryFailedWebhook tidak mengubah baris, untuk membedakan event yang tidak
+-- ada (404) dari event yang statusnya bukan failed (409).
+SELECT status FROM webhook_logs WHERE id = $1;

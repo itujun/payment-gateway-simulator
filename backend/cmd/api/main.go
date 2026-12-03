@@ -116,8 +116,8 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	walletRepo := postgres.NewWalletRepository(pool)
 	merchantRepo := postgres.NewMerchantRepository(pool)
 	webhookRepo := postgres.NewWebhookRepository(pool)
-	// webhookWake dibunyikan checkout yang berhasil dan refund yang tercatat, supaya worker webhook
-	// langsung mengirim.
+	// webhookWake dibunyikan checkout yang berhasil, refund yang tercatat, dan kirim ulang dari panel
+	// admin, supaya worker webhook langsung mengirim.
 	webhookWake := worker.NewSignal()
 	// callbackPolicy dipakai bersama create payment (override per invoice) dan dashboard merchant
 	// (callback default), supaya aturan SSRF sama di kedua tempat callback diisi.
@@ -151,7 +151,7 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 		Merchant:             merchant.NewService(merchantRepo, issuer, merchant.Config{Callback: callbackPolicy}),
 		Payment:              paymentService,
 		Refund:               refund.NewService(merchantRepo, postgres.NewRefundRepository(pool), webhookWake),
-		Admin:                admin.NewService(userRepo, userRepo, walletRepo, webhookRepo),
+		Admin:                admin.NewService(userRepo, userRepo, walletRepo, webhookRepo, webhookWake),
 		Topup:                newTopupService(cfg.Midtrans, walletRepo, pool, appLogger),
 		AccessTokens:         tokens,
 		APIKeys:              merchantRepo,

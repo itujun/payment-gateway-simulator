@@ -114,6 +114,19 @@ func (q *Queries) CreateWebhookLog(ctx context.Context, arg CreateWebhookLogPara
 	return err
 }
 
+const getWebhookStatus = `-- name: GetWebhookStatus :one
+SELECT status FROM webhook_logs WHERE id = $1
+`
+
+// Dipanggil hanya bila RetryFailedWebhook tidak mengubah baris, untuk membedakan event yang tidak
+// ada (404) dari event yang statusnya bukan failed (409).
+func (q *Queries) GetWebhookStatus(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getWebhookStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const listAdminWebhooks = `-- name: ListAdminWebhooks :many
 SELECT w.id, w.merchant_id, w.payment_request_id, w.event_type, w.target_url, w.status,
        w.attempt_count, w.next_retry_at, w.last_attempted_at, w.response_status_code, w.last_error,
@@ -200,6 +213,66 @@ func (q *Queries) ListAdminWebhooks(ctx context.Context, arg ListAdminWebhooksPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const retryFailedWebhook = `-- name: RetryFailedWebhook :one
+UPDATE webhook_logs AS w
+SET status = 'retrying', next_retry_at = now(), updated_at = now()
+FROM merchants AS m
+WHERE m.id = w.merchant_id AND w.id = $1 AND w.status = 'failed'
+RETURNING w.id, w.merchant_id, w.payment_request_id, w.event_type, w.target_url, w.status,
+    w.attempt_count, w.next_retry_at, w.last_attempted_at, w.response_status_code, w.last_error,
+    w.delivered_at, w.created_at, m.business_name AS merchant_name
+`
+
+type RetryFailedWebhookRow struct {
+	ID                 uuid.UUID
+	MerchantID         uuid.UUID
+	PaymentRequestID   uuid.UUID
+	EventType          string
+	TargetURL          string
+	Status             string
+	AttemptCount       int32
+	NextRetryAt        *time.Time
+	LastAttemptedAt    *time.Time
+	ResponseStatusCode *int32
+	LastError          *string
+	DeliveredAt        *time.Time
+	CreatedAt          time.Time
+	MerchantName       string
+}
+
+// Kirim ulang manual dari panel admin (T2.17e): event failed dijadwalkan ulang sekarang, lalu worker
+// yang mengirimnya (lease, tanda tangan, perlindungan SSRF), bukan request admin. Satu statement
+// bersyarat: dua admin yang menekan bersamaan antre di lock baris, yang kedua membaca ulang status
+// (sudah retrying) dan mendapat 0 baris. Event failed tidak pernah dipegang worker, jadi tidak ada
+// pengiriman yang sedang berjalan untuknya.
+// attempt_count sengaja dipertahankan: nilainya token lease SaveWebhookResult, dan mengembalikannya ke
+// angka lama bisa membuat hasil worker yang sudah basi diterima lagi. Akibatnya kirim ulang = satu
+// percobaan tambahan; gagal lagi langsung failed tanpa backoff.
+// Jadwal memakai now() database, sama dengan event baru (DEFAULT now()).
+// Kolom yang dikembalikan sama urutannya dengan ListAdminWebhooks, supaya baris hasilnya bisa
+// dikonversi ke tipe yang sama.
+func (q *Queries) RetryFailedWebhook(ctx context.Context, id uuid.UUID) (RetryFailedWebhookRow, error) {
+	row := q.db.QueryRow(ctx, retryFailedWebhook, id)
+	var i RetryFailedWebhookRow
+	err := row.Scan(
+		&i.ID,
+		&i.MerchantID,
+		&i.PaymentRequestID,
+		&i.EventType,
+		&i.TargetURL,
+		&i.Status,
+		&i.AttemptCount,
+		&i.NextRetryAt,
+		&i.LastAttemptedAt,
+		&i.ResponseStatusCode,
+		&i.LastError,
+		&i.DeliveredAt,
+		&i.CreatedAt,
+		&i.MerchantName,
+	)
+	return i, err
 }
 
 const saveWebhookResult = `-- name: SaveWebhookResult :execrows

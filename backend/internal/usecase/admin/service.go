@@ -22,18 +22,28 @@ var (
 	ErrInvalidEmailQuery = errors.New("admin: invalid email query")
 )
 
+// Notifier dibunyikan setelah sesuatu terjadi, tanpa menunggu. Di production diisi signal worker
+// webhook (*worker.Signal).
+type Notifier interface {
+	Notify()
+}
+
 // Service menjalankan aksi panel admin.
 type Service struct {
 	users        domain.UserRepository
 	accounts     domain.AccountRepository
 	transactions domain.AdminTransactionRepository
 	webhooks     domain.AdminWebhookRepository
+	// retried dibunyikan setelah event dijadwalkan ulang, supaya worker webhook langsung mengirim.
+	// Boleh nil (mis. test alur yang tidak menjalankan worker).
+	retried Notifier
 }
 
 // NewService membuat Service. Di production users dan accounts diisi *postgres.UserRepository,
-// transactions diisi *postgres.WalletRepository, dan webhooks diisi *postgres.WebhookRepository.
-func NewService(users domain.UserRepository, accounts domain.AccountRepository, transactions domain.AdminTransactionRepository, webhooks domain.AdminWebhookRepository) *Service {
-	return &Service{users: users, accounts: accounts, transactions: transactions, webhooks: webhooks}
+// transactions diisi *postgres.WalletRepository, webhooks diisi *postgres.WebhookRepository, dan
+// retried diisi signal worker webhook yang sama dengan checkout dan refund.
+func NewService(users domain.UserRepository, accounts domain.AccountRepository, transactions domain.AdminTransactionRepository, webhooks domain.AdminWebhookRepository, retried Notifier) *Service {
+	return &Service{users: users, accounts: accounts, transactions: transactions, webhooks: webhooks, retried: retried}
 }
 
 // ListAccountsInput adalah permintaan daftar akun. Semua filter masih berupa teks dari query string;

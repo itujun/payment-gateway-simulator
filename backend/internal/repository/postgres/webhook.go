@@ -2,12 +2,15 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/domain"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres/sqlcgen"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -115,24 +118,50 @@ func (r *WebhookRepository) ListAdminWebhooks(ctx context.Context, filter domain
 	}
 	webhooks := make([]domain.AdminWebhook, len(rows))
 	for i, row := range rows {
-		webhooks[i] = domain.AdminWebhook{
-			ID:                 row.ID,
-			MerchantID:         row.MerchantID,
-			MerchantName:       row.MerchantName,
-			PaymentRequestID:   row.PaymentRequestID,
-			Type:               domain.WebhookEventType(row.EventType),
-			TargetURL:          row.TargetURL,
-			Status:             domain.WebhookStatus(row.Status),
-			AttemptCount:       int(row.AttemptCount),
-			NextRetryAt:        utcPtr(row.NextRetryAt),
-			LastAttemptedAt:    utcPtr(row.LastAttemptedAt),
-			ResponseStatusCode: intPtr(row.ResponseStatusCode),
-			LastError:          row.LastError,
-			DeliveredAt:        utcPtr(row.DeliveredAt),
-			CreatedAt:          row.CreatedAt.UTC(),
-		}
+		webhooks[i] = toDomainAdminWebhook(row)
 	}
 	return webhooks, nil
+}
+
+// RetryFailedWebhook menjadwalkan ulang satu event failed lewat satu UPDATE bersyarat (lihat komentar
+// query). Bila tidak ada baris yang berubah, status event dibaca untuk memilih error yang tepat.
+func (r *WebhookRepository) RetryFailedWebhook(ctx context.Context, id uuid.UUID) (domain.AdminWebhook, error) {
+	queries := sqlcgen.New(r.pool)
+	row, err := queries.RetryFailedWebhook(ctx, id)
+	if err == nil {
+		// Kolom hasil query sama dengan ListAdminWebhooks, jadi tipe barisnya bisa dikonversi langsung.
+		return toDomainAdminWebhook(sqlcgen.ListAdminWebhooksRow(row)), nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return domain.AdminWebhook{}, fmt.Errorf("retry webhook %s: %w", id, err)
+	}
+	// Status dibaca terpisah, jadi bisa saja sudah berubah lagi; cukup untuk memilih 404 atau 409.
+	if _, err := queries.GetWebhookStatus(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return domain.AdminWebhook{}, domain.ErrWebhookNotFound
+	} else if err != nil {
+		return domain.AdminWebhook{}, fmt.Errorf("webhook %s status: %w", id, err)
+	}
+	return domain.AdminWebhook{}, domain.ErrWebhookNotRetryable
+}
+
+// toDomainAdminWebhook menyalin satu baris daftar webhook admin; waktu dalam UTC.
+func toDomainAdminWebhook(row sqlcgen.ListAdminWebhooksRow) domain.AdminWebhook {
+	return domain.AdminWebhook{
+		ID:                 row.ID,
+		MerchantID:         row.MerchantID,
+		MerchantName:       row.MerchantName,
+		PaymentRequestID:   row.PaymentRequestID,
+		Type:               domain.WebhookEventType(row.EventType),
+		TargetURL:          row.TargetURL,
+		Status:             domain.WebhookStatus(row.Status),
+		AttemptCount:       int(row.AttemptCount),
+		NextRetryAt:        utcPtr(row.NextRetryAt),
+		LastAttemptedAt:    utcPtr(row.LastAttemptedAt),
+		ResponseStatusCode: intPtr(row.ResponseStatusCode),
+		LastError:          row.LastError,
+		DeliveredAt:        utcPtr(row.DeliveredAt),
+		CreatedAt:          row.CreatedAt.UTC(),
+	}
 }
 
 // utcPtr menyalin waktu kolom nullable ke UTC, seperti kolom waktu lain yang dibaca repository.
