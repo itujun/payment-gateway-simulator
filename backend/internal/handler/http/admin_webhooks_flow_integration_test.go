@@ -177,13 +177,13 @@ func (s *flowSender) Send(_ context.Context, _ string, header http.Header, _ []b
 	return s.status, nil
 }
 
-// newFlowDeliverer merakit worker webhook asli di atas database test alur, dengan satu percobaan per
-// event supaya kegagalan pertama langsung menjadi failed. flowIssuer sama dengan newAuthFlow, jadi
-// secret merchant hasil register bisa dibuka.
-func (f authFlow) newFlowDeliverer(sender *flowSender) *webhook.Service {
+// newFlowDeliverer merakit worker webhook asli di atas database test alur, dengan maxAttempts
+// percobaan per event (1 berarti kegagalan pertama langsung menjadi failed). flowIssuer sama dengan
+// newAuthFlow, jadi secret merchant hasil register bisa dibuka.
+func (f authFlow) newFlowDeliverer(sender webhook.Sender, maxAttempts int) *webhook.Service {
 	f.t.Helper()
 	return webhook.NewService(postgres.NewWebhookRepository(f.pool), sender, flowIssuer(f.t),
-		webhook.Config{Lease: time.Minute, MaxAttempts: 1, RetryBase: time.Second})
+		webhook.Config{Lease: time.Minute, MaxAttempts: maxAttempts, RetryBase: time.Second})
 }
 
 // deliver menjalankan satu putaran worker dan mewajibkan tepat want event dicoba.
@@ -206,7 +206,7 @@ func TestAdminWebhookRetryFlow(t *testing.T) {
 	flow.setBalance(budi, "50000.00")
 	toko := flow.merchant("toko@example.com")
 	sender := &flowSender{status: http.StatusInternalServerError}
-	deliverer := flow.newFlowDeliverer(sender)
+	deliverer := flow.newFlowDeliverer(sender, 1)
 
 	// 1. Budi membayar; worker mencoba sekali, merchant menjawab 500, event menyerah.
 	invoice := flow.invoice(toko, "10000")
