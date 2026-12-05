@@ -43,8 +43,8 @@ var (
 	// Rotasi API key jarang dibutuhkan (key hilang atau bocor), dan setiap rotasi mematikan key yang
 	// sedang dipakai server merchant. Jatah ketat per user ini angka PaySim.
 	ruleAPIKeyRotateUser = ratelimit.Rule{Name: "api-key-rotate-user", Limit: 5, Period: time.Hour}
-	// Ubah callback default jarang dilakukan (saat integrasi atau pindah server), jadi 30 per jam per
-	// akun merchant sudah longgar (angka PaySim).
+	// Ubah callback default dan baca webhook secret jarang dilakukan (saat integrasi atau pindah
+	// server), jadi 30 per jam per akun merchant sudah longgar (angka PaySim untuk callback).
 	ruleMerchantSettingsUser = ratelimit.Rule{Name: "merchant-settings-user", Limit: 30, Period: time.Hour}
 	// Aksi tulis panel admin (ubah status akun, kirim ulang webhook T2.17e), dihitung per akun admin.
 	// 60 per menit cukup untuk admin yang menonaktifkan banyak akun atau mengirim ulang banyak webhook

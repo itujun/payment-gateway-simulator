@@ -92,6 +92,7 @@ var routePolicy = map[string]policy{
 	"GET /api/v1/merchant/profile":         {roles: merchantOnly, limits: limited("user-read")},
 	// Tanpa idempotency: ubah callback tidak memindahkan uang (lihat router.go).
 	"PATCH /api/v1/merchant/callback-url": {roles: merchantOnly, limits: limited("merchant-settings-user")},
+	"GET /api/v1/merchant/webhook-secret": {roles: merchantOnly, limits: limited("merchant-settings-user")},
 	"POST /api/v1/webhooks/midtrans":      {limits: exemptLimit("server Midtrans dari IP yang berganti-ganti; retry-nya tidak boleh ditolak 429, keaslian dijaga signature")},
 	// Dua pintu create payment request: rule dan endpoint sama, supaya jatah dan catatan
 	// idempotency dipakai bersama.

@@ -1511,6 +1511,61 @@
                 }
             }
         },
+        "/merchant/webhook-secret": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the secret the merchant's server uses to verify the PayWaySim-Signature header of every webhook\n(HMAC-SHA256 of \"\u003ct\u003e.\" + raw body). Stored encrypted, so it can be shown again at any time.\nAvailable only from the dashboard (JWT), not with an API key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant"
+                ],
+                "summary": "Get webhook secret",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookSecret"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/payments": {
             "post": {
                 "security": [
@@ -4069,6 +4124,18 @@
                 "id": {
                     "type": "string",
                     "format": "uuid"
+                }
+            }
+        },
+        "WebhookSecret": {
+            "type": "object",
+            "required": [
+                "webhook_secret"
+            ],
+            "properties": {
+                "webhook_secret": {
+                    "type": "string",
+                    "example": "whsec_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG"
                 }
             }
         },

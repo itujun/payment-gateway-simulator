@@ -46,13 +46,25 @@ func (f *fakeMerchants) UpdateMerchantCallbackURL(_ context.Context, userID uuid
 	return f.merchant, f.err
 }
 
-// fakeKeys membuat key berbeda di setiap panggilan, seperti mesin aslinya. Key yang sama terus
-// akan meloloskan bug "yang disimpan bukan key yang dikembalikan".
-type fakeKeys struct {
-	issued int
+// fakeCredentials membuat key berbeda di setiap panggilan, seperti mesin aslinya. Key yang sama terus
+// akan meloloskan bug "yang disimpan bukan key yang dikembalikan". DecryptWebhookSecret mencatat
+// teks terenkripsi yang diminta dan menjawab secret atau decryptErr.
+type fakeCredentials struct {
+	issued     int
+	encrypted  *string
+	secret     string
+	decryptErr error
 }
 
-func (f *fakeKeys) NewAPIKey() domain.APIKey {
+func (f *fakeCredentials) DecryptWebhookSecret(encrypted string) (string, error) {
+	f.encrypted = &encrypted
+	if f.decryptErr != nil {
+		return "", f.decryptErr
+	}
+	return f.secret, nil
+}
+
+func (f *fakeCredentials) NewAPIKey() domain.APIKey {
 	f.issued++
 	n := strconv.Itoa(f.issued)
 	return domain.APIKey{Plaintext: "pws_sk_key-" + n, Hash: "hash-of-key-" + n, Prefix: "pws_sk_key-" + n}
@@ -60,7 +72,7 @@ func (f *fakeKeys) NewAPIKey() domain.APIKey {
 
 func TestRotateAPIKey(t *testing.T) {
 	merchants := &fakeMerchants{}
-	keys := &fakeKeys{}
+	keys := &fakeCredentials{}
 	userID := uuid.New()
 
 	got, err := NewService(merchants, keys, Config{}).RotateAPIKey(t.Context(), userID)
@@ -82,7 +94,7 @@ func TestRotateAPIKey(t *testing.T) {
 func TestRotateAPIKey_RepositoryErrors(t *testing.T) {
 	for _, repoErr := range []error{domain.ErrMerchantNotFound, domain.ErrUserInactive, errors.New("connection refused")} {
 		t.Run(repoErr.Error(), func(t *testing.T) {
-			got, err := NewService(&fakeMerchants{err: repoErr}, &fakeKeys{}, Config{}).RotateAPIKey(t.Context(), uuid.New())
+			got, err := NewService(&fakeMerchants{err: repoErr}, &fakeCredentials{}, Config{}).RotateAPIKey(t.Context(), uuid.New())
 			if !errors.Is(err, repoErr) {
 				t.Errorf("err = %v, want %v", err, repoErr)
 			}
@@ -100,7 +112,7 @@ func TestProfile(t *testing.T) {
 	merchants := &fakeMerchants{merchant: want}
 	userID := uuid.New()
 
-	got, err := NewService(merchants, &fakeKeys{}, Config{}).Profile(t.Context(), userID)
+	got, err := NewService(merchants, &fakeCredentials{}, Config{}).Profile(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("Profile: %v", err)
 	}
@@ -114,7 +126,7 @@ func TestProfile(t *testing.T) {
 func TestProfile_RepositoryErrors(t *testing.T) {
 	for _, repoErr := range []error{domain.ErrMerchantNotFound, domain.ErrUserInactive, errors.New("connection refused")} {
 		t.Run(repoErr.Error(), func(t *testing.T) {
-			_, err := NewService(&fakeMerchants{err: repoErr}, &fakeKeys{}, Config{}).Profile(t.Context(), uuid.New())
+			_, err := NewService(&fakeMerchants{err: repoErr}, &fakeCredentials{}, Config{}).Profile(t.Context(), uuid.New())
 			if !errors.Is(err, repoErr) {
 				t.Errorf("err = %v, want %v", err, repoErr)
 			}
@@ -128,7 +140,7 @@ func TestUpdateCallbackURL(t *testing.T) {
 	merchants := &fakeMerchants{merchant: updated}
 	userID := uuid.New()
 
-	got, err := NewService(merchants, &fakeKeys{}, Config{Callback: callbackurl.Policy{RequireHTTPS: true}}).
+	got, err := NewService(merchants, &fakeCredentials{}, Config{Callback: callbackurl.Policy{RequireHTTPS: true}}).
 		UpdateCallbackURL(t.Context(), userID, "  https://toko.example/webhook \n")
 	if err != nil {
 		t.Fatalf("UpdateCallbackURL: %v", err)
@@ -165,7 +177,7 @@ func TestUpdateCallbackURL_Invalid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			merchants := &fakeMerchants{}
-			_, err := NewService(merchants, &fakeKeys{}, Config{Callback: tt.policy}).UpdateCallbackURL(t.Context(), uuid.New(), tt.raw)
+			_, err := NewService(merchants, &fakeCredentials{}, Config{Callback: tt.policy}).UpdateCallbackURL(t.Context(), uuid.New(), tt.raw)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
@@ -179,7 +191,7 @@ func TestUpdateCallbackURL_Invalid(t *testing.T) {
 // Development: http dan target lokal diterima bila Policy mengizinkannya.
 func TestUpdateCallbackURL_DevelopmentPolicy(t *testing.T) {
 	merchants := &fakeMerchants{}
-	svc := NewService(merchants, &fakeKeys{}, Config{Callback: callbackurl.Policy{AllowPrivate: true}})
+	svc := NewService(merchants, &fakeCredentials{}, Config{Callback: callbackurl.Policy{AllowPrivate: true}})
 	if _, err := svc.UpdateCallbackURL(t.Context(), uuid.New(), "http://localhost:9000/webhook"); err != nil {
 		t.Fatalf("UpdateCallbackURL: %v", err)
 	}
@@ -191,10 +203,55 @@ func TestUpdateCallbackURL_DevelopmentPolicy(t *testing.T) {
 func TestUpdateCallbackURL_RepositoryErrors(t *testing.T) {
 	for _, repoErr := range []error{domain.ErrMerchantNotFound, domain.ErrUserInactive, errors.New("connection refused")} {
 		t.Run(repoErr.Error(), func(t *testing.T) {
-			svc := NewService(&fakeMerchants{err: repoErr}, &fakeKeys{}, Config{})
+			svc := NewService(&fakeMerchants{err: repoErr}, &fakeCredentials{}, Config{})
 			if _, err := svc.UpdateCallbackURL(t.Context(), uuid.New(), "https://toko.example/webhook"); !errors.Is(err, repoErr) {
 				t.Errorf("err = %v, want %v", err, repoErr)
 			}
 		})
+	}
+}
+
+func TestWebhookSecret(t *testing.T) {
+	merchants := &fakeMerchants{merchant: domain.Merchant{ID: uuid.New(), WebhookSecretEncrypted: "v1:encrypted-secret"}}
+	creds := &fakeCredentials{secret: "whsec_secret"}
+	userID := uuid.New()
+
+	got, err := NewService(merchants, creds, Config{}).WebhookSecret(t.Context(), userID)
+	if err != nil {
+		t.Fatalf("WebhookSecret: %v", err)
+	}
+	// Yang dibuka adalah secret milik merchant pemilik token, dan hasilnya dikembalikan apa adanya.
+	if merchants.userID != userID || creds.encrypted == nil || *creds.encrypted != "v1:encrypted-secret" || got != "whsec_secret" {
+		t.Errorf("secret %q for user %s (decrypted %v), want whsec_secret from v1:encrypted-secret of %s",
+			got, merchants.userID, creds.encrypted, userID)
+	}
+}
+
+// Akun hilang dan nonaktif berhenti sebelum secret dibuka; error repository diteruskan apa adanya.
+func TestWebhookSecret_RepositoryErrors(t *testing.T) {
+	for _, repoErr := range []error{domain.ErrMerchantNotFound, domain.ErrUserInactive, errors.New("connection refused")} {
+		t.Run(repoErr.Error(), func(t *testing.T) {
+			creds := &fakeCredentials{secret: "whsec_secret"}
+			got, err := NewService(&fakeMerchants{err: repoErr}, creds, Config{}).WebhookSecret(t.Context(), uuid.New())
+			if !errors.Is(err, repoErr) || got != "" {
+				t.Errorf("WebhookSecret = %q, %v; want empty, %v", got, err, repoErr)
+			}
+			if creds.encrypted != nil {
+				t.Errorf("decrypted %q, want no decrypt", *creds.encrypted)
+			}
+		})
+	}
+}
+
+func TestWebhookSecret_DecryptFails(t *testing.T) {
+	decryptErr := errors.New("message authentication failed")
+	merchantID := uuid.New()
+	merchants := &fakeMerchants{merchant: domain.Merchant{ID: merchantID, WebhookSecretEncrypted: "v1:broken"}}
+
+	got, err := NewService(merchants, &fakeCredentials{decryptErr: decryptErr}, Config{}).WebhookSecret(t.Context(), uuid.New())
+
+	// Error menyebut merchant-nya supaya log bisa ditelusuri, tanpa isi secret.
+	if !errors.Is(err, decryptErr) || got != "" || !strings.Contains(err.Error(), merchantID.String()) {
+		t.Errorf("WebhookSecret = %q, %v; want empty and an error naming %s that wraps %v", got, err, merchantID, decryptErr)
 	}
 }

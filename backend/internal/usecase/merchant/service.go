@@ -4,6 +4,7 @@ package merchant
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -15,9 +16,11 @@ import (
 // bisa dihapus lewat dashboard: tanpa callback, invoice baru wajib membawa callback_url sendiri.
 var ErrCallbackURLEmpty = errors.New("merchant: callback url empty")
 
-// APIKeyIssuer membuat API key baru. Di production diisi *credential.Issuer.
-type APIKeyIssuer interface {
+// Credentials membuat API key baru dan membuka webhook secret tersimpan. Di production diisi
+// *credential.Issuer, mesin yang sama dengan saat register.
+type Credentials interface {
 	NewAPIKey() domain.APIKey
+	DecryptWebhookSecret(encrypted string) (string, error)
 }
 
 // Config adalah pengaturan Service yang berbeda per lingkungan.
@@ -30,13 +33,13 @@ type Config struct {
 // Service menjalankan alur dashboard merchant.
 type Service struct {
 	merchants domain.MerchantRepository
-	keys      APIKeyIssuer
+	creds     Credentials
 	cfg       Config
 }
 
 // NewService membuat Service. Di production, merchants diisi *postgres.MerchantRepository.
-func NewService(merchants domain.MerchantRepository, keys APIKeyIssuer, cfg Config) *Service {
-	return &Service{merchants: merchants, keys: keys, cfg: cfg}
+func NewService(merchants domain.MerchantRepository, creds Credentials, cfg Config) *Service {
+	return &Service{merchants: merchants, creds: creds, cfg: cfg}
 }
 
 // Profile membaca profil merchant milik userID untuk dashboard: saldo, callback default, dan prefix
@@ -72,9 +75,26 @@ func (s *Service) UpdateCallbackURL(ctx context.Context, userID uuid.UUID, raw s
 // Error dari repository diteruskan apa adanya: domain.ErrMerchantNotFound bila akun bukan merchant,
 // dan domain.ErrUserInactive bila akunnya nonaktif.
 func (s *Service) RotateAPIKey(ctx context.Context, userID uuid.UUID) (domain.APIKey, error) {
-	key := s.keys.NewAPIKey()
+	key := s.creds.NewAPIKey()
 	if err := s.merchants.UpdateMerchantAPIKey(ctx, userID, key.Hash, key.Prefix); err != nil {
 		return domain.APIKey{}, err
 	}
 	return key, nil
+}
+
+// WebhookSecret membuka webhook secret merchant milik userID, supaya server merchant bisa memeriksa
+// tanda tangan PayWaySim-Signature. Berbeda dengan API key, secret disimpan terenkripsi (bukan
+// hash), jadi bisa ditampilkan lagi kapan saja. userID selalu dari access token.
+// Error dari repository diteruskan apa adanya (ErrMerchantNotFound, ErrUserInactive). Secret yang
+// gagal dibuka berarti data rusak atau kunci enkripsi salah, jadi error biasa (500).
+func (s *Service) WebhookSecret(ctx context.Context, userID uuid.UUID) (string, error) {
+	m, err := s.merchants.GetMerchantByUserID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	secret, err := s.creds.DecryptWebhookSecret(m.WebhookSecretEncrypted)
+	if err != nil {
+		return "", fmt.Errorf("merchant %s webhook secret: %w", m.ID, err)
+	}
+	return secret, nil
 }

@@ -20,6 +20,7 @@ type MerchantService interface {
 	RotateAPIKey(ctx context.Context, userID uuid.UUID) (domain.APIKey, error)
 	Profile(ctx context.Context, userID uuid.UUID) (domain.Merchant, error)
 	UpdateCallbackURL(ctx context.Context, userID uuid.UUID, raw string) (domain.Merchant, error)
+	WebhookSecret(ctx context.Context, userID uuid.UUID) (string, error)
 }
 
 // merchantProfileResponse adalah profil merchant untuk dashboard. API key lengkap tidak pernah ada
@@ -61,6 +62,12 @@ type rotatedAPIKeyResponse struct {
 	APIKey       string `json:"api_key" example:"pws_sk_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG"`
 	APIKeyPrefix string `json:"api_key_prefix" example:"pws_sk_AbCdEfGh"`
 } //	@name	RotatedAPIKey
+
+// webhookSecretResponse adalah secret untuk memeriksa tanda tangan PayWaySim-Signature di setiap
+// webhook. Berbeda dengan api_key, secret ini bisa dibaca lagi kapan saja dari dashboard.
+type webhookSecretResponse struct {
+	WebhookSecret string `json:"webhook_secret" example:"whsec_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG"`
+} //	@name	WebhookSecret
 
 type merchantHandler struct {
 	merchants MerchantService
@@ -189,6 +196,45 @@ func (h *merchantHandler) updateCallbackURL(c *gin.Context) {
 
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, newMerchantProfileResponse(profile))
+}
+
+// webhookSecret menangani GET /api/v1/merchant/webhook-secret: webhook secret merchant pemilik
+// access token, untuk memeriksa tanda tangan webhook di server merchant. Hanya lewat dashboard
+// (JWT): API key yang bocor tidak boleh ikut membuka secret.
+//
+//	@Summary		Get webhook secret
+//	@Description	Returns the secret the merchant's server uses to verify the PayWaySim-Signature header of every webhook
+//	@Description	(HMAC-SHA256 of "<t>." + raw body). Stored encrypted, so it can be shown again at any time.
+//	@Description	Available only from the dashboard (JWT), not with an API key.
+//	@Tags			merchant
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Success		200	{object}	webhookSecretResponse
+//	@Failure		401	{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403	{object}	apierror.Response	"FORBIDDEN (not a merchant account) or ACCOUNT_DISABLED"
+//	@Failure		429	{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429	{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500	{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/merchant/webhook-secret [get]
+func (h *merchantHandler) webhookSecret(c *gin.Context) {
+	ctx := c.Request.Context()
+	claims, ok := middleware.ClaimsFrom(c)
+	if !ok {
+		// Bug penyusunan route, bukan kesalahan client: Auth belum dipasang.
+		logger.FromContext(ctx).Error("webhook secret used without Auth")
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	secret, err := h.merchants.WebhookSecret(ctx, claims.UserID)
+	if err != nil {
+		writeMerchantAccountError(c, err, "get webhook secret failed")
+		return
+	}
+
+	// Rahasia: browser dan proxy tidak boleh menyimpannya di cache.
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, webhookSecretResponse{WebhookSecret: secret})
 }
 
 // writeMerchantAccountError memetakan error akun yang sama untuk semua route dashboard merchant.

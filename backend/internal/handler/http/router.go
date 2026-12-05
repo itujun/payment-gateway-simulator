@@ -180,6 +180,9 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	merchantRoutes.GET("/profile", limit(ruleUserRead, middleware.ByUser), merchantHandler.profile)
 	// Tanpa Idempotency: tidak memindahkan uang, dan mengirim URL yang sama dua kali hasilnya sama.
 	merchantRoutes.PATCH("/callback-url", limit(ruleMerchantSettingsUser, middleware.ByUser), merchantHandler.updateCallbackURL)
+	// Secret jarang dibaca (sekali saat memasang server merchant), jadi memakai jatah pengaturan yang
+	// ketat, bukan user-read: access token curian tidak bisa dipakai membacanya berulang-ulang.
+	merchantRoutes.GET("/webhook-secret", limit(ruleMerchantSettingsUser, middleware.ByUser), merchantHandler.webhookSecret)
 
 	// Create payment request punya dua pintu ke satu handler: Payment API untuk server merchant
 	// (API key) dan dashboard (JWT, karena API key tidak boleh ada di browser). APIKeyAuth memasang

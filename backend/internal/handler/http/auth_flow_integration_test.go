@@ -190,10 +190,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	t.Helper()
 	pool := testdb.New(t)
 
-	issuer, err := credential.NewIssuer(bytes.Repeat([]byte{1}, 32))
-	if err != nil {
-		t.Fatalf("NewIssuer: %v", err)
-	}
+	issuer := flowIssuer(t)
 	tokens, err := token.NewManager(bytes.Repeat([]byte{2}, 32))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -231,6 +228,17 @@ func newAuthFlow(t *testing.T) authFlow {
 		t.Fatalf("NewRouter: %v", err)
 	}
 	return authFlow{t: t, router: router, pool: pool, gateway: gateway}
+}
+
+// flowIssuer adalah mesin kredensial test alur dengan kunci tetap: dipakai register (newAuthFlow),
+// worker webhook, dan test yang membuka secret tersimpan, jadi semuanya cocok satu sama lain.
+func flowIssuer(t *testing.T) *credential.Issuer {
+	t.Helper()
+	issuer, err := credential.NewIssuer(bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatalf("NewIssuer: %v", err)
+	}
+	return issuer
 }
 
 // call adalah satu request. Field yang kosong tidak dikirim.

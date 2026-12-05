@@ -24,6 +24,7 @@ import (
 type fakeMerchantService struct {
 	key       domain.APIKey
 	profile   domain.Merchant
+	secret    string
 	err       error
 	gotUserID uuid.UUID
 	calls     int
@@ -41,6 +42,15 @@ func (f *fakeMerchantService) UpdateCallbackURL(_ context.Context, userID uuid.U
 	f.calls++
 	f.gotUserID, f.gotCallback = userID, &raw
 	return f.profile, f.err
+}
+
+func (f *fakeMerchantService) WebhookSecret(_ context.Context, userID uuid.UUID) (string, error) {
+	f.calls++
+	f.gotUserID = userID
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.secret, nil
 }
 
 func (f *fakeMerchantService) RotateAPIKey(_ context.Context, userID uuid.UUID) (domain.APIKey, error) {
@@ -245,6 +255,9 @@ func TestMerchantDashboard_AccountErrors(t *testing.T) {
 		{"callback", "update callback url failed", func(router *gin.Engine, bearer string) *httptest.ResponseRecorder {
 			return patchCallbackURL(router, bearer, `{"callback_url":"https://toko.example/webhook"}`)
 		}},
+		{"webhook secret", "get webhook secret failed", func(router *gin.Engine, bearer string) *httptest.ResponseRecorder {
+			return serveWithToken(router, http.MethodGet, webhookSecretPath, bearer)
+		}},
 	}
 	for _, route := range routes {
 		for _, tt := range tests {
@@ -334,6 +347,7 @@ func TestMerchantDashboard_WithoutAuthIsServerError(t *testing.T) {
 	}{
 		{http.MethodGet, func(h *merchantHandler) gin.HandlerFunc { return h.profile }},
 		{http.MethodPatch, func(h *merchantHandler) gin.HandlerFunc { return h.updateCallbackURL }},
+		{http.MethodGet, func(h *merchantHandler) gin.HandlerFunc { return h.webhookSecret }},
 	} {
 		t.Run(route.method, func(t *testing.T) {
 			service := &fakeMerchantService{}
@@ -347,5 +361,25 @@ func TestMerchantDashboard_WithoutAuthIsServerError(t *testing.T) {
 				t.Errorf("status = %d, calls = %d, want 500 without calling the usecase", recorder.Code, service.calls)
 			}
 		})
+	}
+}
+
+const webhookSecretPath = "/api/v1/merchant/webhook-secret"
+
+func TestWebhookSecret(t *testing.T) {
+	service := &fakeMerchantService{secret: "whsec_c2VjcmV0LXRva28ta29waQ"}
+	router, bearer := newMerchantRouter(t, service, zap.NewNop())
+
+	recorder := serveWithToken(router, http.MethodGet, webhookSecretPath, bearer)
+
+	const want = `{"webhook_secret":"whsec_c2VjcmV0LXRva28ta29waQ"}`
+	if recorder.Code != http.StatusOK || recorder.Body.String() != want {
+		t.Errorf("response = %d %s\nwant 200 %s", recorder.Code, recorder.Body.String(), want)
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	if service.calls != 1 || service.gotUserID != profileUserID {
+		t.Errorf("WebhookSecret called %d times for %s, want once for the token owner %s", service.calls, service.gotUserID, profileUserID)
 	}
 }

@@ -3,7 +3,6 @@
 package httphandler
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/webhook"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/webhookevent"
@@ -180,15 +178,11 @@ func (s *flowSender) Send(_ context.Context, _ string, header http.Header, _ []b
 }
 
 // newFlowDeliverer merakit worker webhook asli di atas database test alur, dengan satu percobaan per
-// event supaya kegagalan pertama langsung menjadi failed. Issuer memakai kunci yang sama dengan
-// newAuthFlow, jadi secret merchant hasil register bisa dibuka.
+// event supaya kegagalan pertama langsung menjadi failed. flowIssuer sama dengan newAuthFlow, jadi
+// secret merchant hasil register bisa dibuka.
 func (f authFlow) newFlowDeliverer(sender *flowSender) *webhook.Service {
 	f.t.Helper()
-	issuer, err := credential.NewIssuer(bytes.Repeat([]byte{1}, 32))
-	if err != nil {
-		f.t.Fatalf("NewIssuer: %v", err)
-	}
-	return webhook.NewService(postgres.NewWebhookRepository(f.pool), sender, issuer,
+	return webhook.NewService(postgres.NewWebhookRepository(f.pool), sender, flowIssuer(f.t),
 		webhook.Config{Lease: time.Minute, MaxAttempts: 1, RetryBase: time.Second})
 }
 
