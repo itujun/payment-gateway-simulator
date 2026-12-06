@@ -11,6 +11,9 @@ export const ErrorCode = {
   InternalError: "INTERNAL_ERROR",
   ServiceUnavailable: "SERVICE_UNAVAILABLE",
   InvalidRefreshToken: "INVALID_REFRESH_TOKEN",
+  InvalidCredentials: "INVALID_CREDENTIALS",
+  ValidationError: "VALIDATION_ERROR",
+  EmailAlreadyExists: "EMAIL_ALREADY_EXISTS",
 
   // Khusus frontend, tidak pernah dikirim backend.
   // Request tidak mendapat respons HTTP sama sekali (server mati, koneksi putus).
