@@ -121,6 +121,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      - run: npm test
       # Typecheck (tsc -b) + build produksi.
       - run: npm run build
 
