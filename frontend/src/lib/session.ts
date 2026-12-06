@@ -29,6 +29,7 @@ export interface Session {
 }
 
 const REFRESH_URL = "/api/v1/auth/refresh";
+const LOGOUT_URL = "/api/v1/auth/logout";
 const REFRESH_LOCK = "paywaysim:refresh";
 /** Refresh 30 detik sebelum kedaluwarsa, supaya token tidak habis di tengah request. */
 const REFRESH_EARLY_MS = 30_000;
@@ -141,4 +142,34 @@ export async function getFreshAccessToken(
     if (!sessionEnded && session.expiresAt > now) return session.accessToken;
     throw err;
   }
+}
+
+// ---- Logout ----
+
+/**
+ * Mencabut refresh token di server, lalu menghapus sesi di memori.
+ *
+ * Memakai kunci yang sama dengan refresh: refresh yang berjalan bersamaan dengan logout
+ * bisa mengirim cookie yang baru saja dicabut, dan backend menganggapnya pencurian
+ * (semua sesi akun itu ikut dicabut). Refresh yang sedang berjalan di tab ini ditunggu
+ * dulu, karena tanpa Web Locks hanya `inflight` yang tahu ada refresh.
+ *
+ * Gagal (jaringan, 429, 5xx): sesi dibiarkan dan error dilempar. Cookie mungkin masih sah,
+ * jadi menghapus sesi saja membuat user mengira sudah keluar padahal reload memulihkannya.
+ */
+export async function logOut(): Promise<void> {
+  await inflight?.catch(() => undefined);
+  await withRefreshLock(async () => {
+    let res: Response;
+    try {
+      res = await fetch(LOGOUT_URL, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch (err) {
+      throw networkError(err);
+    }
+    if (!res.ok) throw await toApiError(res);
+  });
+  clearSession();
 }

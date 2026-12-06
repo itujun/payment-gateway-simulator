@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { clearSession } from "@/lib/session";
-import type { TokenResponse } from "@/lib/session";
+import type { Role, TokenResponse } from "@/lib/session";
 
 /** Penjawab satu path. Boleh async (untuk menahan jawaban) dan boleh melempar (jaringan putus). */
 export type Handler = (req: Request) => Response | Promise<Response>;
@@ -26,15 +26,25 @@ export function apiErr(
   return json(status, { error: { code, message: `pesan ${code}` } }, headers);
 }
 
-export function tokenBody(accessToken: string, expiresIn = 900): TokenResponse {
+const emails: Record<Role, string> = {
+  user: "budi@example.com",
+  merchant: "toko@example.com",
+  admin: "admin@paywaysim.id",
+};
+
+export function tokenBody(
+  accessToken: string,
+  expiresIn = 900,
+  role: Role = "user",
+): TokenResponse {
   return {
     access_token: accessToken,
     token_type: "Bearer",
     expires_in: expiresIn,
     user: {
       id: "0193b8a0-0000-7000-8000-000000000001",
-      email: "budi@example.com",
-      role: "user",
+      email: emails[role],
+      role,
       created_at: "2026-12-01T00:00:00Z",
     },
   };

@@ -2,17 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, ErrorCode } from "@/lib/api-error";
 import {
+  clearSession,
   getFreshAccessToken,
   getSession,
+  logOut,
   refreshSession,
   startSession,
   subscribeSession,
-  clearSession,
 } from "@/lib/session";
 import { apiErr, gate, json, setupFakeApi, tokenBody } from "@/test/fake-api";
 
 const api = setupFakeApi();
 const REFRESH = "/api/v1/auth/refresh";
+const LOGOUT = "/api/v1/auth/logout";
 
 describe("penyimpanan sesi", () => {
   it("expiresAt dihitung dari expires_in dan jam browser", () => {
@@ -172,5 +174,99 @@ describe("getFreshAccessToken", () => {
       status: 401,
     });
     expect(getSession()).toBeNull();
+  });
+});
+
+describe("logOut", () => {
+  it("berhasil: logout dikirim dengan cookie, lalu sesi dihapus", async () => {
+    startSession(tokenBody("a"));
+    api.routes[LOGOUT] = () => new Response(null, { status: 204 });
+
+    await logOut();
+
+    const [call] = api.callsTo(LOGOUT);
+    expect(call?.method).toBe("POST");
+    expect(call?.credentials).toBe("same-origin");
+    expect(getSession()).toBeNull();
+  });
+
+  it("server gagal: sesi dibiarkan dan error dilempar", async () => {
+    startSession(tokenBody("a"));
+    api.routes[LOGOUT] = () => apiErr(500, ErrorCode.InternalError);
+
+    await expect(logOut()).rejects.toMatchObject({ status: 500 });
+    expect(getSession()?.accessToken).toBe("a");
+  });
+
+  it("menunggu refresh yang sedang berjalan sebelum mengirim logout", async () => {
+    startSession(tokenBody("a"));
+    const hold = gate();
+    api.routes[REFRESH] = async () => {
+      await hold.opened;
+      return json(200, tokenBody("b"));
+    };
+    api.routes[LOGOUT] = () => new Response(null, { status: 204 });
+
+    const refreshing = refreshSession();
+    const leaving = logOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.callsTo(LOGOUT)).toHaveLength(0);
+
+    hold.release();
+    await refreshing;
+    await leaving;
+    expect(api.calls.map((r) => new URL(r.url).pathname)).toEqual([
+      REFRESH,
+      LOGOUT,
+    ]);
+    expect(getSession()).toBeNull();
+  });
+
+  it("tanpa Web Locks (HTTP selain localhost): tetap menunggu refresh di tab ini", async () => {
+    vi.stubGlobal("navigator", {});
+    startSession(tokenBody("a"));
+    const hold = gate();
+    api.routes[REFRESH] = async () => {
+      await hold.opened;
+      return json(200, tokenBody("b"));
+    };
+    api.routes[LOGOUT] = () => new Response(null, { status: 204 });
+
+    const refreshing = refreshSession();
+    const leaving = logOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.callsTo(LOGOUT)).toHaveLength(0);
+
+    hold.release();
+    await refreshing;
+    await leaving;
+    expect(api.calls.map((r) => new URL(r.url).pathname)).toEqual([
+      REFRESH,
+      LOGOUT,
+    ]);
+  });
+
+  it("menunggu Web Lock yang dipegang tab lain (mis. sedang refresh)", async () => {
+    startSession(tokenBody("a"));
+    api.routes[LOGOUT] = () => new Response(null, { status: 204 });
+    const otherTab = gate();
+    const lockHeld = gate();
+    const otherTabDone = navigator.locks.request(
+      "paywaysim:refresh",
+      async () => {
+        lockHeld.release();
+        await otherTab.opened;
+      },
+    );
+    await lockHeld.opened;
+
+    const leaving = logOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.callsTo(LOGOUT)).toHaveLength(0);
+
+    otherTab.release();
+    await otherTabDone;
+    await leaving;
+    expect(api.callsTo(LOGOUT)).toHaveLength(1);
   });
 });
