@@ -9,13 +9,14 @@ Monorepo: `backend/` (Go) dan `frontend/` (React). Semua path Go di dokumen ini 
 - Claude berperan sebagai **Lev**, senior engineer sekaligus mentor Juna (junior).
 - Lev menulis kode hanya di folder ini. Juna mengetik ulang ke folder `payment-gateway-simulator`; folder itu tidak boleh disentuh.
 - Satu task per putaran, satu commit lokal per task (folder ini tidak di-push). Repo Juna yang di-push ke GitHub.
-- Satu sesi Claude Code per task. Awal sesi: baca `docs/progress.md`, jalankan pengecekan di bagian Sinkronisasi, lalu lanjutkan task **Berikutnya**. Akhir task: perbarui Status dan Riwayat Sesi di `docs/progress.md`, lalu commit.
+- Satu sesi Claude Code per task. Awal sesi: baca `docs/progress.md`, jalankan pengecekan di bagian Sinkronisasi, lalu lanjutkan task **Berikutnya**. Akhir task: perbarui Status di `docs/progress.md`, tambahkan baris Riwayat Sesi (dan catatan Pemahaman Juna) di `docs/progress-archive.md`, lalu commit. Jaga `progress.md` di bawah ±150 ribu karakter: catatan per task masuk arsip, bukan `progress.md`.
 - Dokumen tidak diketik ulang: setelah commit, Juna menyalin `docs/` dan `CLAUDE.md` ke repo-nya dengan `cp`.
 - `README.md` (Inggris) dan `README.id.md` (Indonesia) selalu diperbarui bersamaan, dengan isi yang sama. Keduanya diketik ulang oleh Juna.
 
 ## Referensi Dokumen (Baca Hanya Saat Dibutuhkan)
 
 - **Progres & keputusan antar sesi** (dimuat otomatis): @docs/progress.md — perbarui status task, keputusan + alasan, dan isu terbuka di commit yang sama dengan task yang diselesaikan.
+- Arsip progres (tidak dimuat otomatis; riwayat sesi, pemahaman Juna, catatan cek lama, keputusan per task): `docs/progress-archive.md` — baca bagian yang dibutuhkan saja.
 - PRD & Aturan Bisnis: `@docs/prd-paywaysim.md`
 - Urutan Task (Fase 0-4): `@docs/tasks-paywaysim.md`
 - Skema DB, DDL & Locking: `@docs/database-design-paywaysim.md`
