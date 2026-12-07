@@ -1,23 +1,28 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { CircleCheckIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
+import { Link, useLocation } from "react-router";
 
 import { AuthCard } from "@/components/auth-card";
 import { FormAlert } from "@/components/form/form-alert";
 import { TextField } from "@/components/form/text-field";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useServerError } from "@/hooks/use-server-error";
-import { api } from "@/lib/api-client";
 import { ErrorCode, isApiError } from "@/lib/api-error";
+import { logIn } from "@/lib/auth-api";
 import { loginSchema } from "@/lib/auth-schemas";
 import type { LoginValues } from "@/lib/auth-schemas";
-import { startSession } from "@/lib/session";
-import type { TokenResponse } from "@/lib/session";
+import { readAuthState } from "@/lib/auth-state";
+import type { AuthState } from "@/lib/auth-state";
 
 export function LoginPage() {
+  // Dari register yang login otomatisnya gagal: email terisi + kabar akun sudah dibuat.
+  const { from, email, registered } = readAuthState(useLocation().state);
   const form = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: email ?? "", password: "" },
   });
   // Error login tidak ditempel ke field: "email atau password salah" berlaku untuk keduanya.
   const serverError = useServerError(form);
@@ -27,13 +32,7 @@ export function LoginPage() {
     if (serverError.retryIn > 0) return;
     try {
       // `values` sudah diproses Zod: email sudah di-trim dan huruf kecil.
-      const body = await api<TokenResponse>("/auth/login", {
-        method: "POST",
-        body: values,
-        auth: false,
-      });
-      // Tidak perlu navigate: PublicOnly melihat sesi baru lalu mengalihkan.
-      startSession(body);
+      await logIn(values);
     } catch (err) {
       serverError.handle(err);
       // Password salah: kosongkan supaya user mengetik ulang, bukan mengirim yang sama lagi.
@@ -49,10 +48,31 @@ export function LoginPage() {
     <AuthCard
       title="Masuk ke PayWaySim"
       description="Masuk sebagai pengguna, merchant, atau admin."
+      footer={
+        <>
+          Belum punya akun?{" "}
+          <Link
+            to="/register"
+            // Halaman asal ikut dibawa, supaya setelah daftar tetap kembali ke sana.
+            state={{ from } satisfies AuthState}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Daftar
+          </Link>
+        </>
+      }
     >
       {/* noValidate: validasi dari Zod, bukan balon bawaan browser, supaya pesannya seragam. */}
       <form noValidate onSubmit={form.handleSubmit(onValid)}>
         <FieldGroup>
+          {registered === true && serverError.message === undefined && (
+            <Alert>
+              <CircleCheckIcon aria-hidden />
+              <AlertDescription>
+                Akun berhasil dibuat. Silakan masuk.
+              </AlertDescription>
+            </Alert>
+          )}
           <FormAlert
             message={serverError.message}
             retryIn={serverError.retryIn}
@@ -64,7 +84,7 @@ export function LoginPage() {
             type="email"
             autoComplete="email"
             inputMode="email"
-            autoFocus
+            autoFocus={email === undefined}
           />
           <TextField
             control={form.control}
@@ -72,6 +92,7 @@ export function LoginPage() {
             label="Password"
             type="password"
             autoComplete="current-password"
+            autoFocus={email !== undefined}
           />
           <Button
             type="submit"

@@ -9,6 +9,7 @@ import {
 } from "@/components/status-screens";
 import { useSession } from "@/hooks/use-session";
 import { isApiError } from "@/lib/api-error";
+import { readAuthState } from "@/lib/auth-state";
 import { belongsTo, homePath } from "@/lib/roles";
 import { getSession, refreshSession } from "@/lib/session";
 import type { Role } from "@/lib/session";
@@ -92,7 +93,7 @@ export function RequireRole({ role }: { role: Role }) {
 }
 
 /**
- * Halaman untuk tamu (login, nanti register). Sudah login → kembali ke halaman asal
+ * Halaman untuk tamu (login, register). Sudah login → kembali ke halaman asal
  * hanya bila milik role yang sama, selain itu ke dashboard sendiri. Inilah satu-satunya
  * tempat pengalihan setelah login.
  */
@@ -102,20 +103,8 @@ export function PublicOnly() {
 
   if (session === null) return <Outlet />;
   const { role } = session.user;
-  const from = readFrom(location.state);
-  const target = from !== null && belongsTo(role, from) ? from : homePath[role];
+  const { from } = readAuthState(location.state);
+  const target =
+    from !== undefined && belongsTo(role, from) ? from : homePath[role];
   return <Navigate to={target} replace />;
-}
-
-// `location.state` bisa berisi apa saja (mis. dari history lama), jadi dicek bentuknya.
-function readFrom(state: unknown): string | null {
-  if (
-    typeof state === "object" &&
-    state !== null &&
-    "from" in state &&
-    typeof state.from === "string"
-  ) {
-    return state.from;
-  }
-  return null;
 }

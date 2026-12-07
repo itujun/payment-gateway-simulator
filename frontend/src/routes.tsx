@@ -5,6 +5,7 @@ import { NotFoundPage, RouteErrorPage } from "@/components/status-screens";
 import { PublicOnly, RequireRole, SessionRestore } from "@/routes/guards";
 import { LoginPage } from "@/routes/login";
 import { PlaceholderPage } from "@/routes/placeholder";
+import { RegisterPage } from "@/routes/register";
 
 // Satu daftar route untuk browser (main.tsx) dan test (createMemoryRouter).
 export const routes: RouteObject[] = [
@@ -17,7 +18,10 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/login" replace /> },
       {
         element: <PublicOnly />,
-        children: [{ path: "login", element: <LoginPage /> }],
+        children: [
+          { path: "login", element: <LoginPage /> },
+          { path: "register", element: <RegisterPage /> },
+        ],
       },
       {
         path: "user",
