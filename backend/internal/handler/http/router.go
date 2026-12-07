@@ -118,9 +118,16 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		router.GET(apiDocsPath+"/*any", apiDocs())
 	}
 
+	// Satu sumber untuk dua hal: route opsional dipasang (di bawah) dan GET /config melaporkannya.
+	features := featuresResponse{
+		SimulatedTopup: deps.EnableSimulatedTopup,
+		MidtransTopup:  deps.Topup != nil,
+	}
+
 	api := router.Group(apiPrefix)
 	api.GET("/health", health)
 	api.GET("/ready", ready(deps.ReadinessChecks))
+	api.GET("/config", appConfig(features))
 
 	authHandler := &authHandler{auth: deps.Auth, secureCookies: deps.SecureCookies}
 	authRoutes := api.Group("/auth")
@@ -155,7 +162,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 		limit(ruleTransferUser, middleware.ByUser),
 		middleware.Idempotency(deps.Idempotency, endpointWalletTransfer, middleware.ByUser),
 		walletHandler.transfer)
-	if deps.EnableSimulatedTopup {
+	if features.SimulatedTopup {
 		walletRoutes.POST("/topup/simulated",
 			limit(ruleTopupSimulatedUser, middleware.ByUser),
 			middleware.Idempotency(deps.Idempotency, endpointWalletTopupSimulated, middleware.ByUser),
@@ -163,7 +170,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	}
 	// Tanpa Idempotency: top-up ini tidak memindahkan saldo, jadi retry paling buruk hanya membuat
 	// top-up pending baru. Rate limit yang menahan penumpukannya.
-	if deps.Topup != nil {
+	if features.MidtransTopup {
 		topupHandler := &topupHandler{topups: deps.Topup}
 		walletRoutes.POST("/topup", limit(ruleTopupUser, middleware.ByUser), topupHandler.create)
 		// Dipanggil server Midtrans: tanpa Auth (keaslian dari signature) dan tanpa rate limit

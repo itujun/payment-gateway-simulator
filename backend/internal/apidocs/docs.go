@@ -837,6 +837,32 @@ const docTemplate = `{
                 }
             }
         },
+        "/config": {
+            "get": {
+                "description": "Public, no database. Tells the client which optional routes this server has, so the UI can hide buttons instead of guessing from 404. Values only change on restart; cached for 60 seconds.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "config"
+                ],
+                "summary": "Optional features",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AppConfig"
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "type": "string",
+                                "description": "public, max-age=60"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Reports that the API process is running. Does not check PostgreSQL or Redis.",
@@ -3041,6 +3067,17 @@ const docTemplate = `{
                 }
             }
         },
+        "AppConfig": {
+            "type": "object",
+            "required": [
+                "features"
+            ],
+            "properties": {
+                "features": {
+                    "$ref": "#/definitions/Features"
+                }
+            }
+        },
         "CheckoutPayment": {
             "type": "object",
             "required": [
@@ -3221,6 +3258,25 @@ const docTemplate = `{
             "properties": {
                 "error": {
                     "$ref": "#/definitions/ErrorDetail"
+                }
+            }
+        },
+        "Features": {
+            "type": "object",
+            "required": [
+                "midtrans_topup",
+                "simulated_topup"
+            ],
+            "properties": {
+                "midtrans_topup": {
+                    "description": "MidtransTopup: POST /wallet/topup terpasang (MIDTRANS_SERVER_KEY terisi).",
+                    "type": "boolean",
+                    "example": true
+                },
+                "simulated_topup": {
+                    "description": "SimulatedTopup: POST /wallet/topup/simulated terpasang (ENABLE_SIMULATED_TOPUP=true).",
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },

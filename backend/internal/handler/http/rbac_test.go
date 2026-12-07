@@ -65,6 +65,7 @@ var (
 var routePolicy = map[string]policy{
 	"GET /api/v1/health":                  {limits: exemptLimit("probe monitoring, tanpa data user")},
 	"GET /api/v1/ready":                   {limits: exemptLimit("probe monitoring, hanya ping PostgreSQL dan Redis")},
+	"GET /api/v1/config":                  {limits: exemptLimit("jawaban tetap dari memori tanpa DB/Redis, di-cache 60 detik")},
 	"POST /api/v1/auth/register":          {limits: limited("register-ip")},
 	"POST /api/v1/auth/register/merchant": {limits: limited("register-ip")},
 	"POST /api/v1/auth/login":             {limits: limited("login-ip", "login-email")},
