@@ -104,6 +104,14 @@ export const routes: RouteObject[] = [
               ),
             ),
           },
+          {
+            path: "payments/new",
+            lazy: page(() =>
+              import("@/routes/merchant/new-payment").then(
+                (m) => m.NewPaymentPage,
+              ),
+            ),
+          },
         ],
       },
       {

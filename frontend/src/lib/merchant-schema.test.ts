@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { callbackUrlSchema } from "@/lib/merchant-schema";
+import { callbackUrlSchema, invoiceSchema } from "@/lib/merchant-schema";
 
 const parse = (callback_url: string) =>
   callbackUrlSchema.safeParse({ callback_url });
@@ -47,5 +47,82 @@ describe("callbackUrlSchema", () => {
   it("tepat 2048 byte masih diterima", () => {
     const base = "https://toko.example/";
     expect(parse(base + "a".repeat(2048 - base.length)).success).toBe(true);
+  });
+});
+
+describe("invoiceSchema", () => {
+  const base = {
+    amount: "25.000",
+    description: "",
+    callback_url: "",
+    expires_in: "86400",
+  } as const;
+  const messages = (r: { error?: { issues: { message: string }[] } }) =>
+    r.error?.issues.map((i) => i.message);
+
+  it("nominal format Indonesia, deskripsi di-trim, field opsional boleh kosong", () => {
+    const r = invoiceSchema(true).safeParse({
+      ...base,
+      amount: "25.000,5",
+      description: "  Kopi susu  ",
+    });
+    expect(r.success && r.data).toEqual({
+      amount: "25000.50",
+      description: "Kopi susu",
+      callback_url: "",
+      expires_in: "86400",
+    });
+  });
+
+  it("tanpa callback bawaan: callback URL wajib", () => {
+    expect(messages(invoiceSchema(false).safeParse(base))).toEqual([
+      "Callback URL wajib diisi karena belum ada callback URL bawaan",
+    ]);
+    expect(
+      invoiceSchema(false).safeParse({
+        ...base,
+        callback_url: "https://t.id/h",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("callback URL diisi tetap dicek bentuknya walau ada bawaan", () => {
+    expect(
+      messages(
+        invoiceSchema(true).safeParse({ ...base, callback_url: "t.id/h" }),
+      ),
+    ).toEqual([FORMAT]);
+  });
+
+  it("deskripsi dihitung per karakter: 255 emoji lolos, 256 ditolak", () => {
+    const ok = invoiceSchema(true).safeParse({
+      ...base,
+      description: "☕".repeat(255),
+    });
+    expect(ok.success).toBe(true);
+    expect(
+      messages(
+        invoiceSchema(true).safeParse({
+          ...base,
+          description: "a".repeat(256),
+        }),
+      ),
+    ).toEqual(["Deskripsi maksimal 255 karakter"]);
+  });
+
+  it.each([
+    ["", "Nominal wajib diisi"],
+    ["0", "Nominal harus lebih dari nol"],
+    ["25000.50", "Format nominal tidak valid, contoh: 50.000 atau 50.000,50"],
+  ])("nominal %j ditolak: %s", (amount, message) => {
+    expect(
+      messages(invoiceSchema(true).safeParse({ ...base, amount })),
+    ).toEqual([message]);
+  });
+
+  it("masa berlaku hanya dari pilihan tetap", () => {
+    expect(
+      invoiceSchema(true).safeParse({ ...base, expires_in: "60" }).success,
+    ).toBe(false);
   });
 });

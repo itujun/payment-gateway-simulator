@@ -1,7 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { api } from "@/lib/api-client";
-import type { CursorPage } from "@/lib/api-client";
+import { api, idempotentPost } from "@/lib/api-client";
+import type { CursorPage, IdempotentResult } from "@/lib/api-client";
+import type { InvoiceValues } from "@/lib/merchant-schema";
 import type { Money } from "@/lib/money";
 
 /**
@@ -167,4 +168,41 @@ export interface RotatedAPIKey {
  */
 export function rotateAPIKey(): Promise<RotatedAPIKey> {
   return api<RotatedAPIKey>("/merchant/api-key/rotate", { method: "POST" });
+}
+
+/** `POST /api/v1/merchant/payments`: invoice yang baru dibuat (selalu `pending`). */
+export interface CreatedPayment {
+  payment_id: string;
+  merchant_id: string;
+  amount: Money;
+  currency: "IDR";
+  description: string | null;
+  /** Tujuan webhook invoice ini: dari form, atau callback bawaan merchant. */
+  callback_url: string;
+  status: "pending";
+  expires_at: string;
+  created_at: string;
+  /** Halaman bayar untuk pelanggan; null bila `PUBLIC_APP_URL` server kosong. */
+  checkout_url: string | null;
+}
+
+/**
+ * Buat invoice dari dashboard (pintu JWT; pintu API key `POST /payments` berbagi catatan
+ * Idempotency yang sama). Field opsional yang kosong tidak dikirim, jadi isi form yang sama selalu
+ * menghasilkan body yang sama, dan kiriman ulang dengan key yang sama diputar ulang backend.
+ */
+export function createPayment(
+  values: InvoiceValues,
+  idempotencyKey: string,
+): Promise<IdempotentResult<CreatedPayment>> {
+  return idempotentPost(
+    "/merchant/payments",
+    {
+      amount: values.amount,
+      ...(values.description !== "" && { description: values.description }),
+      ...(values.callback_url !== "" && { callback_url: values.callback_url }),
+      expires_in: Number(values.expires_in),
+    },
+    idempotencyKey,
+  );
 }

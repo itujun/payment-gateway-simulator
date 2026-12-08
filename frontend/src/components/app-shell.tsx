@@ -15,7 +15,10 @@ const navItems: Record<Role, { to: string; label: string }[]> = {
     { to: "/user/topup", label: "Top-up" },
     { to: "/user/transfer", label: "Transfer" },
   ],
-  merchant: [{ to: "/merchant", label: "Dashboard" }],
+  merchant: [
+    { to: "/merchant", label: "Dashboard" },
+    { to: "/merchant/payments/new", label: "Buat invoice" },
+  ],
   admin: [{ to: "/admin", label: "Dashboard" }],
 };
 
