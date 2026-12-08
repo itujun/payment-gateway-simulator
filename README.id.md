@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-Buka `http://localhost:5173` lalu tekan **Cek API**.
+Buka `http://localhost:5173`, daftar sebagai user, lalu login. Halaman **Top-up** (`/user/topup`) menyediakan top-up simulasi dan, bila `MIDTRANS_SERVER_KEY` diisi, top-up Midtrans.
 
 Matikan semuanya dengan `docker compose down`. Tambahkan `-v` untuk ikut menghapus volume database.
 
@@ -80,7 +80,7 @@ Top-up sungguhan berjalan lewat Midtrans Sandbox: tidak ada uang asli yang berpi
    ```
 
 3. Isi `MIDTRANS_NOTIFICATION_URL=https://<domain-kamu>.ngrok-free.dev/api/v1/webhooks/midtrans` di `.env`, lalu jalankan `docker compose up -d` supaya API dinyalakan ulang dengan nilai baru.
-4. Login sebagai `user` lalu panggil `POST /wallet/topup` dengan body seperti `{"amount":"50000"}` (rupiah utuh, Rp10.000 sampai Rp10.000.000, tanpa `Idempotency-Key`). Response-nya top-up `pending` dengan `redirect_url`; saldo belum berubah.
+4. Login sebagai `user` lalu panggil `POST /wallet/topup` dengan body seperti `{"amount":"50000"}` (rupiah utuh, Rp10.000 sampai Rp10.000.000, tanpa `Idempotency-Key`). Response-nya top-up `pending` dengan `redirect_url`; saldo belum berubah. Halaman **Top-up** di frontend melakukan hal yang sama dan langsung membuka `redirect_url`.
 5. Buka `redirect_url`, pilih metode seperti BCA Virtual Account, lalu bayar di [simulator Midtrans Sandbox](https://simulator.sandbox.midtrans.com).
 6. Midtrans mengirim notifikasi ke `POST /api/v1/webhooks/midtrans`. `GET /wallet/topups/{topup_id}` kini melaporkan `paid` beserta `paid_at`, `GET /wallet` menunjukkan saldo baru, dan `GET /wallet/transactions` menampilkan entri `topup`. Notifikasi yang terulang tidak pernah menambah saldo dua kali.
 

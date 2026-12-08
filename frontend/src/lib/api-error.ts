@@ -14,6 +14,12 @@ export const ErrorCode = {
   InvalidCredentials: "INVALID_CREDENTIALS",
   ValidationError: "VALIDATION_ERROR",
   EmailAlreadyExists: "EMAIL_ALREADY_EXISTS",
+  PaymentGatewayError: "PAYMENT_GATEWAY_ERROR",
+  BalanceLimitExceeded: "BALANCE_LIMIT_EXCEEDED",
+  TopupNotFound: "TOPUP_NOT_FOUND",
+  // Idempotency-Key (middleware.Idempotency).
+  IdempotencyInProgress: "IDEMPOTENCY_IN_PROGRESS",
+  IdempotencyKeyReused: "IDEMPOTENCY_KEY_REUSED",
 
   // Khusus frontend, tidak pernah dikirim backend.
   // Request tidak mendapat respons HTTP sama sekali (server mati, koneksi putus).

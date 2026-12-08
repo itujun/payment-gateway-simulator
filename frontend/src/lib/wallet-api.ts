@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { api } from "@/lib/api-client";
+import { api, apiWithHeaders } from "@/lib/api-client";
 import type { CursorPage } from "@/lib/api-client";
 import type { Money } from "@/lib/money";
 
@@ -86,3 +86,60 @@ export const transactionsQuery = (filters: TransactionFilters) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
+
+/**
+ * `POST /api/v1/wallet/topup`: top-up pending + sesi pembayaran Midtrans. Saldo BELUM berubah;
+ * baru bertambah setelah Midtrans mengonfirmasi pembayaran. Tanpa Idempotency-Key: retry paling
+ * buruk hanya membuat top-up pending baru tanpa uang berpindah.
+ */
+export interface CreatedTopup {
+  topup_id: string;
+  order_id: string;
+  amount: Money;
+  currency: "IDR";
+  status: "pending";
+  snap_token: string;
+  redirect_url: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export function createTopup(amount: Money): Promise<CreatedTopup> {
+  return api<CreatedTopup>("/wallet/topup", {
+    method: "POST",
+    body: { amount },
+  });
+}
+
+/** `POST /api/v1/wallet/topup/simulated`: struk top-up simulasi, saldo sudah bertambah. */
+export interface SimulatedTopup {
+  reference_id: string;
+  wallet_id: string;
+  amount: Money;
+  balance_after: Money;
+  currency: "IDR";
+  created_at: string;
+}
+
+/**
+ * Top-up simulasi (jalur cadangan demo). `idempotencyKey` wajib: kiriman ulang dengan key sama
+ * tidak menambah saldo dua kali. `replayed` true bila backend memutar ulang jawaban request
+ * sebelumnya (`Idempotent-Replayed: true`), bukan memproses lagi.
+ */
+export async function simulateTopup(
+  amount: Money,
+  idempotencyKey: string,
+): Promise<{ receipt: SimulatedTopup; replayed: boolean }> {
+  const { data, headers } = await apiWithHeaders<SimulatedTopup>(
+    "/wallet/topup/simulated",
+    {
+      method: "POST",
+      body: { amount },
+      headers: { "Idempotency-Key": idempotencyKey },
+    },
+  );
+  return {
+    receipt: data,
+    replayed: headers.get("Idempotent-Replayed") === "true",
+  };
+}

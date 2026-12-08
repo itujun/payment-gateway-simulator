@@ -58,7 +58,9 @@ export const routes: RouteObject[] = [
           },
           {
             path: "topup",
-            element: <PlaceholderPage title="Top-up Saldo" task="T3.4" />,
+            lazy: page(() =>
+              import("@/routes/user/topup").then((m) => m.TopupPage),
+            ),
           },
           {
             path: "transfer",

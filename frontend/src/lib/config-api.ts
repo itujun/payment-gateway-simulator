@@ -12,9 +12,11 @@ export interface AppConfig {
 
 export type Feature = keyof AppConfig["features"];
 
+export const configKeys = { all: ["config"] as const };
+
 export const configQuery = () =>
   queryOptions({
-    queryKey: ["config"],
+    queryKey: configKeys.all,
     // Publik, tanpa login: tidak perlu access token.
     queryFn: ({ signal }) => api<AppConfig>("/config", { auth: false, signal }),
     // Sama dengan `max-age` backend: nilai hanya berubah saat server restart.

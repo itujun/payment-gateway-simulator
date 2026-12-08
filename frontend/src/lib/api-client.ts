@@ -95,10 +95,21 @@ export async function api<T>(
   path: string,
   opts: RequestOptions = {},
 ): Promise<T> {
+  return (await apiWithHeaders<T>(path, opts)).data;
+}
+
+/**
+ * Sama dengan `api`, ditambah header response. Dipakai bila header ikut menentukan tampilan,
+ * mis. `Idempotent-Replayed: true` (jawaban diputar ulang dari request sebelumnya).
+ */
+export async function apiWithHeaders<T>(
+  path: string,
+  opts: RequestOptions = {},
+): Promise<{ data: T; headers: Headers }> {
   const res = await request(path, opts);
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) return { data: undefined as T, headers: res.headers };
   try {
-    return (await res.json()) as T;
+    return { data: (await res.json()) as T, headers: res.headers };
   } catch {
     throw new ApiError(
       res.status,
