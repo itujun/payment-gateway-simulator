@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-Buka `http://localhost:5173`, daftar sebagai user, lalu login. Halaman **Top-up** (`/user/topup`) menyediakan top-up simulasi dan, bila `MIDTRANS_SERVER_KEY` diisi, top-up Midtrans. Untuk mencoba transfer, daftarkan user kedua, salin nomor wallet-nya dari dashboard, lalu kirim uang dari halaman **Transfer** (`/user/transfer`); ringkasan tampil sebelum apa pun dikirim, dan kiriman ulang setelah jawaban hilang memakai `Idempotency-Key` yang sama, jadi uang tidak pernah berpindah dua kali.
+Buka `http://localhost:5173`, daftar sebagai user, lalu login. Halaman **Top-up** (`/user/topup`) menyediakan top-up simulasi dan, bila `MIDTRANS_SERVER_KEY` diisi, top-up Midtrans. Untuk mencoba transfer, daftarkan user kedua, salin nomor wallet-nya dari dashboard, lalu kirim uang dari halaman **Transfer** (`/user/transfer`); ringkasan tampil sebelum apa pun dikirim, dan kiriman ulang setelah jawaban hilang memakai `Idempotency-Key` yang sama, jadi uang tidak pernah berpindah dua kali. Untuk mencoba pembayaran merchant, daftarkan merchant (halaman **Register** punya tab merchant), login sebagai merchant itu di Swagger UI, lalu buat invoice lewat `POST /merchant/payments` dengan body seperti `{"amount":"25000","description":"Kopi","callback_url":"https://example.com/webhook"}` (merchant baru belum punya callback URL bawaan); buka `checkout_url` yang dikembalikan (`http://localhost:5173/pay/<id>`) sebagai user lalu tekan **Bayar**. User yang belum login dikembalikan ke invoice setelah login.
 
 Matikan semuanya dengan `docker compose down`. Tambahkan `-v` untuk ikut menghapus volume database.
 

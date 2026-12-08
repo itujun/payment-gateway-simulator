@@ -118,3 +118,31 @@ export async function apiWithHeaders<T>(
     );
   }
 }
+
+/** Hasil POST ber-Idempotency-Key: `replayed` true bila backend memutar ulang jawaban lama. */
+export interface IdempotentResult<T> {
+  receipt: T;
+  replayed: boolean;
+}
+
+/**
+ * POST mutasi uang (top-up simulasi, transfer, bayar invoice, refund). Kiriman ulang dengan key
+ * yang sama tidak diproses dua kali; bila backend memutar ulang jawaban request sebelumnya, header
+ * `Idempotent-Replayed: true` ikut terkirim.
+ */
+export async function idempotentPost<T>(
+  path: string,
+  /** `undefined` = tanpa body (mis. bayar invoice); bentuknya harus sama setiap kirim ulang. */
+  body: unknown,
+  idempotencyKey: string,
+): Promise<IdempotentResult<T>> {
+  const { data, headers } = await apiWithHeaders<T>(path, {
+    method: "POST",
+    body,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+  return {
+    receipt: data,
+    replayed: headers.get("Idempotent-Replayed") === "true",
+  };
+}

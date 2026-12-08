@@ -21,8 +21,11 @@ export const ErrorCode = {
   RecipientNotFound: "RECIPIENT_NOT_FOUND",
   SelfTransfer: "SELF_TRANSFER",
   InsufficientBalance: "INSUFFICIENT_BALANCE",
-  // Checkout invoice (handler/http getCheckout).
+  // Checkout invoice (handler/http getCheckout, writeCheckoutError).
   PaymentNotFound: "PAYMENT_NOT_FOUND",
+  PaymentAlreadyPaid: "PAYMENT_ALREADY_PAID",
+  PaymentExpired: "PAYMENT_EXPIRED",
+  MerchantInactive: "MERCHANT_INACTIVE",
   // Idempotency-Key (middleware.Idempotency).
   IdempotencyInProgress: "IDEMPOTENCY_IN_PROGRESS",
   IdempotencyKeyReused: "IDEMPOTENCY_KEY_REUSED",

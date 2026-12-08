@@ -6,7 +6,7 @@ import { ErrorCode, isApiError } from "@/lib/api-error";
 import type { ApiError } from "@/lib/api-error";
 
 /** 429 tanpa `Retry-After` (seharusnya tidak terjadi; backend selalu mengirimnya) → tahan 60 detik. */
-const DEFAULT_RETRY_AFTER_SECONDS = 60;
+export const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
 /**
  * Menempelkan error dari server ke form react-hook-form:

@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { api, apiWithHeaders } from "@/lib/api-client";
-import type { CursorPage } from "@/lib/api-client";
+import { api, idempotentPost } from "@/lib/api-client";
+import type { CursorPage, IdempotentResult } from "@/lib/api-client";
 import type { Money } from "@/lib/money";
 
 /** `GET /api/v1/wallet`. `id` adalah nomor wallet yang dibagikan untuk menerima transfer. */
@@ -119,32 +119,6 @@ export interface SimulatedTopup {
   balance_after: Money;
   currency: "IDR";
   created_at: string;
-}
-
-/** Hasil POST ber-Idempotency-Key: `replayed` true bila backend memutar ulang jawaban lama. */
-export interface IdempotentResult<T> {
-  receipt: T;
-  replayed: boolean;
-}
-
-/**
- * POST mutasi uang. Kiriman ulang dengan key yang sama tidak diproses dua kali; bila backend
- * memutar ulang jawaban request sebelumnya, header `Idempotent-Replayed: true` ikut terkirim.
- */
-async function idempotentPost<T>(
-  path: string,
-  body: unknown,
-  idempotencyKey: string,
-): Promise<IdempotentResult<T>> {
-  const { data, headers } = await apiWithHeaders<T>(path, {
-    method: "POST",
-    body,
-    headers: { "Idempotency-Key": idempotencyKey },
-  });
-  return {
-    receipt: data,
-    replayed: headers.get("Idempotent-Replayed") === "true",
-  };
 }
 
 /** Top-up simulasi (jalur cadangan demo). Saldo langsung bertambah. */
