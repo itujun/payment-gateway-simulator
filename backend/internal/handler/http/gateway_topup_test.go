@@ -29,6 +29,13 @@ type fakeTopupService struct {
 	got    wallet.TopupInput
 	calls  int
 
+	// Untuk GetTopup: getResult/getErr dikembalikan, getUser dan getID dicatat.
+	getResult wallet.TopupResult
+	getErr    error
+	getUser   uuid.UUID
+	getID     uuid.UUID
+	getCalls  int
+
 	notification      wallet.NotificationResult
 	notificationErr   error
 	notificationBody  string
@@ -39,6 +46,12 @@ func (f *fakeTopupService) CreateTopup(_ context.Context, in wallet.TopupInput) 
 	f.calls++
 	f.got = in
 	return f.result, f.err
+}
+
+func (f *fakeTopupService) GetTopup(_ context.Context, userID, topupID uuid.UUID) (wallet.TopupResult, error) {
+	f.getCalls++
+	f.getUser, f.getID = userID, topupID
+	return f.getResult, f.getErr
 }
 
 func (f *fakeTopupService) HandleNotification(_ context.Context, body []byte) (wallet.NotificationResult, error) {
@@ -245,5 +258,141 @@ func TestCreateTopup_WithoutAuthIsServerError(t *testing.T) {
 
 	if res.Code != http.StatusInternalServerError || service.calls != 0 {
 		t.Errorf("got %d with %d service calls, want 500 without calling the service", res.Code, service.calls)
+	}
+}
+
+func getGatewayTopup(router *gin.Engine, authorization, id string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/wallet/topups/"+id, nil)
+	request.Header.Set("Authorization", authorization)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func TestGetTopup(t *testing.T) {
+	userID := uuid.MustParse("01a1c995-c582-745e-93f8-4493a1388c86")
+	topupID := uuid.MustParse("0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f")
+	paidAt := time.Date(2026, 11, 28, 10, 17, 2, 120_000_000, time.UTC)
+	topup := domain.Topup{
+		ID:        topupID,
+		WalletID:  uuid.MustParse("01a1c995-c582-745e-93f8-4493a1388c87"),
+		OrderID:   topupID.String(),
+		Amount:    5_000_000,
+		CreatedAt: time.Date(2026, 11, 28, 10, 15, 30, 482_913_000, time.UTC),
+	}
+	expires := time.Date(2026, 11, 28, 11, 15, 30, 0, time.UTC)
+	withStatus := func(status domain.TopupStatus, paid *time.Time) wallet.TopupResult {
+		t := topup
+		t.Status, t.PaidAt = status, paid
+		return wallet.TopupResult{Topup: t, ExpiresAt: expires}
+	}
+	const prefix = `{"topup_id":"0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f",` +
+		`"order_id":"0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f","amount":"50000.00","currency":"IDR",`
+	const suffix = `"expires_at":"2026-11-28T11:15:30Z",`
+
+	tests := []struct {
+		name         string
+		result       wallet.TopupResult
+		serviceErr   error
+		wantStatus   int
+		wantBody     string
+		wantNoStore  bool
+		wantErrorLog string
+	}{
+		{
+			name:        "pending: paid_at null, no payment link",
+			result:      withStatus(domain.TopupPending, nil),
+			wantStatus:  http.StatusOK,
+			wantBody:    prefix + `"status":"pending",` + suffix + `"paid_at":null,"created_at":"2026-11-28T10:15:30.482913Z"}`,
+			wantNoStore: true,
+		},
+		{
+			name:        "paid with paid_at",
+			result:      withStatus(domain.TopupPaid, &paidAt),
+			wantStatus:  http.StatusOK,
+			wantBody:    prefix + `"status":"paid",` + suffix + `"paid_at":"2026-11-28T10:17:02.12Z","created_at":"2026-11-28T10:15:30.482913Z"}`,
+			wantNoStore: true,
+		},
+		{
+			// Termasuk top-up milik user lain: repository tidak membedakannya.
+			name:       "not found or not owned",
+			serviceErr: domain.ErrTopupNotFound,
+			wantStatus: http.StatusNotFound,
+			wantBody:   `{"error":{"code":"TOPUP_NOT_FOUND","message":"Top-up tidak ditemukan"}}`,
+		},
+		{
+			name:         "unexpected error",
+			serviceErr:   errors.New("connection refused"),
+			wantStatus:   http.StatusInternalServerError,
+			wantBody:     `{"error":{"code":"INTERNAL_ERROR","message":"Terjadi kesalahan pada server"}}`,
+			wantErrorLog: "get topup failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.ErrorLevel)
+			tokens := newTestTokens(t)
+			service := &fakeTopupService{getResult: tt.result, getErr: tt.serviceErr}
+			router := newGatewayTopupRouter(t, zap.New(core), tokens, service)
+
+			res := getGatewayTopup(router, newBearerFor(t, tokens, userID, domain.RoleUser), topupID.String())
+
+			if res.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", res.Code, tt.wantStatus)
+			}
+			if got := res.Body.String(); got != tt.wantBody {
+				t.Errorf("body =\n%s\nwant\n%s", got, tt.wantBody)
+			}
+			if got := res.Header().Get("Cache-Control") == "no-store"; got != tt.wantNoStore {
+				t.Errorf("Cache-Control no-store = %v, want %v", got, tt.wantNoStore)
+			}
+			// Pemilik selalu dari access token, ID dari path.
+			if service.getUser != userID || service.getID != topupID {
+				t.Errorf("service got user %s id %s, want %s %s", service.getUser, service.getID, userID, topupID)
+			}
+			if tt.wantErrorLog != "" && logs.FilterMessage(tt.wantErrorLog).Len() != 1 {
+				t.Errorf("want one %q error log, got %v", tt.wantErrorLog, logs.All())
+			}
+			if tt.wantErrorLog == "" && logs.Len() != 0 {
+				t.Errorf("unexpected error logs: %v", logs.All())
+			}
+		})
+	}
+}
+
+func TestGetTopup_InvalidIDNotSentToService(t *testing.T) {
+	tokens := newTestTokens(t)
+	service := &fakeTopupService{}
+	router := newGatewayTopupRouter(t, zap.NewNop(), tokens, service)
+
+	res := getGatewayTopup(router, newBearerFor(t, tokens, uuid.New(), domain.RoleUser), "bukan-uuid")
+
+	if res.Code != http.StatusBadRequest || errorCode(t, res) != "VALIDATION_ERROR" || service.getCalls != 0 {
+		t.Errorf("got %d %s with %d service calls, want 400 VALIDATION_ERROR without calling the service",
+			res.Code, res.Body, service.getCalls)
+	}
+}
+
+func TestGetTopup_DisabledWithoutService(t *testing.T) {
+	tokens := newTestTokens(t)
+	router := newGatewayTopupRouter(t, zap.NewNop(), tokens, nil)
+
+	res := getGatewayTopup(router, newBearerFor(t, tokens, uuid.New(), domain.RoleUser), uuid.NewString())
+
+	if res.Code != http.StatusNotFound || errorCode(t, res) != "NOT_FOUND" {
+		t.Errorf("got %d %s, want 404 NOT_FOUND", res.Code, res.Body)
+	}
+}
+
+func TestGetTopup_WithoutAuthIsServerError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &fakeTopupService{}
+	router := gin.New()
+	router.GET("/api/v1/wallet/topups/:id", (&topupHandler{topups: service}).get)
+
+	res := getGatewayTopup(router, "", uuid.NewString())
+
+	if res.Code != http.StatusInternalServerError || service.getCalls != 0 {
+		t.Errorf("got %d with %d service calls, want 500 without calling the service", res.Code, service.getCalls)
 	}
 }

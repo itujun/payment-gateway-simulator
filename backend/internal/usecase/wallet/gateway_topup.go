@@ -84,9 +84,7 @@ func (s *TopupService) CreateTopup(ctx context.Context, in TopupInput) (TopupRes
 		return TopupResult{}, err
 	}
 
-	// Snap hanya membaca start_time sampai detik. Dipotong di sini supaya batas bayar di response
-	// sama persis dengan yang dihitung Midtrans, bukan lebih lambat beberapa ratus milidetik.
-	startTime := topup.CreatedAt.Truncate(time.Second)
+	startTime := paymentStartTime(topup)
 	session, err := s.gateway.CreatePaymentSession(ctx, domain.PaymentSessionRequest{
 		OrderID:   topup.OrderID,
 		Amount:    topup.Amount,
@@ -104,6 +102,27 @@ func (s *TopupService) CreateTopup(ctx context.Context, in TopupInput) (TopupRes
 	}
 	topup.SnapToken, topup.RedirectURL = &session.Token, &session.RedirectURL
 	return TopupResult{Topup: topup, Session: session, ExpiresAt: startTime.Add(TopupExpiry)}, nil
+}
+
+// GetTopup mengembalikan status top-up milik userID untuk halaman status frontend. Session sengaja
+// kosong: link pembayaran hanya diberikan sekali saat top-up dibuat, endpoint ini untuk memantau.
+//
+// Error:
+//   - domain.ErrTopupNotFound: top-up tidak ada atau milik user lain (tidak dibedakan).
+//   - error lain dari repository diteruskan.
+func (s *TopupService) GetTopup(ctx context.Context, userID, topupID uuid.UUID) (TopupResult, error) {
+	topup, err := s.topups.GetUserTopup(ctx, userID, topupID)
+	if err != nil {
+		return TopupResult{}, err
+	}
+	return TopupResult{Topup: topup, ExpiresAt: paymentStartTime(topup).Add(TopupExpiry)}, nil
+}
+
+// paymentStartTime adalah start_time yang dikirim ke Snap. Snap hanya membaca sampai detik, jadi
+// dipotong di sini supaya batas bayar di response sama persis dengan yang dihitung Midtrans,
+// bukan lebih lambat beberapa ratus milidetik. Dipakai saat membuat dan saat membaca status.
+func paymentStartTime(t domain.Topup) time.Time {
+	return t.CreatedAt.Truncate(time.Second)
 }
 
 // markFailed menandai top-up failed setelah gateway gagal, lalu mengembalikan gatewayErr. Bila

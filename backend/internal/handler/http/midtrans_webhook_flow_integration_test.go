@@ -101,6 +101,10 @@ func TestMidtransNotificationFlow(t *testing.T) {
 	flow.expect(flow.sendMidtransNotification(settlement), http.StatusOK, "settlement body but still pending at Midtrans")
 	flow.expectTopupStatus(order, "pending", "still pending")
 	flow.expectBalance(budi, "0.00")
+	// Halaman status (T3.4) melihat hal yang sama: masih pending, belum ada paid_at.
+	if got := flow.topupStatus(budi, topup.TopupID); got.Status != "pending" || got.PaidAt != nil || got.ExpiresAt != topup.ExpiresAt {
+		t.Errorf("GET topup = %+v, want pending without paid_at, expires_at %s", got, topup.ExpiresAt)
+	}
 
 	// 5. Midtrans menyatakan settlement: baris paid, saldo +Rp50.000, satu baris ledger topup.
 	flow.midtransSays(order, domain.PaymentPaid, "settlement")
@@ -108,6 +112,13 @@ func TestMidtransNotificationFlow(t *testing.T) {
 	flow.expectTopupStatus(order, "paid", "settlement")
 	flow.expectBalance(budi, "50000.00")
 	flow.expectTopupLedger(order, budi, "50000.00")
+	if got := flow.topupStatus(budi, topup.TopupID); got.Status != "paid" || got.PaidAt == nil || got.Amount != "50000.00" {
+		t.Errorf("GET topup = %+v, want paid Rp50.000 with paid_at", got)
+	}
+	// Top-up Budi tidak bisa dibaca user lain: 404 yang sama dengan top-up yang tidak ada.
+	ani := flow.party("ani@example.com")
+	flow.expectRejected(flow.send(call{method: http.MethodGet, path: "/api/v1/wallet/topups/" + topup.TopupID, accessToken: ani.access}),
+		http.StatusNotFound, "TOPUP_NOT_FOUND", "another user's topup")
 
 	// 6. Notifikasi ganda: 200, saldo tidak bertambah lagi.
 	flow.expect(flow.sendMidtransNotification(settlement), http.StatusOK, "duplicate settlement")
@@ -138,6 +149,9 @@ func TestMidtransNotificationFlow_Expired(t *testing.T) {
 	flow.midtransSays(order, domain.PaymentExpired, "expire")
 	flow.expect(flow.sendMidtransNotification(expire), http.StatusOK, "expire")
 	flow.expectTopupStatus(order, "expired", "expire")
+	if got := flow.topupStatus(budi, order); got.Status != "expired" || got.PaidAt != nil {
+		t.Errorf("GET topup = %+v, want expired without paid_at", got)
+	}
 	flow.expect(flow.sendMidtransNotification(expire), http.StatusOK, "duplicate expire")
 
 	// Uang masuk untuk top-up yang sudah ditutup: 200 + log error, tidak dikredit otomatis.

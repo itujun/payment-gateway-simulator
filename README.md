@@ -82,7 +82,7 @@ Real top-ups go through Midtrans Sandbox: no real money moves, but the payment p
 3. Set `MIDTRANS_NOTIFICATION_URL=https://<your-domain>.ngrok-free.dev/api/v1/webhooks/midtrans` in `.env`, then run `docker compose up -d` so the API restarts with the new values.
 4. Log in as a `user` and call `POST /wallet/topup` with a body such as `{"amount":"50000"}` (whole rupiah, Rp10,000 to Rp10,000,000, no `Idempotency-Key`). The response is a `pending` top-up with a `redirect_url`; the balance has not changed yet.
 5. Open `redirect_url`, pick a method such as BCA Virtual Account, and pay it in the [Midtrans Sandbox simulator](https://simulator.sandbox.midtrans.com).
-6. Midtrans sends the notification to `POST /api/v1/webhooks/midtrans`. `GET /wallet` now shows the new balance, and `GET /wallet/transactions` shows a `topup` entry. A repeated notification never adds the balance twice.
+6. Midtrans sends the notification to `POST /api/v1/webhooks/midtrans`. `GET /wallet/topups/{topup_id}` now reports `paid` with a `paid_at`, `GET /wallet` shows the new balance, and `GET /wallet/transactions` shows a `topup` entry. A repeated notification never adds the balance twice.
 
 The payment link expires after 60 minutes; an expired or cancelled payment marks the top-up `expired` or `failed` without touching the balance. Without `MIDTRANS_SERVER_KEY`, both Midtrans routes return 404 and the simulated top-up above stays available.
 

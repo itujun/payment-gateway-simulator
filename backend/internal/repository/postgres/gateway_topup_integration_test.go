@@ -254,6 +254,54 @@ func TestGetTopupByOrderID_NotFound(t *testing.T) {
 	}
 }
 
+// Pemilik wallet membaca top-up-nya sendiri, termasuk paid_at.
+func TestGetUserTopup(t *testing.T) {
+	pool := testdb.New(t)
+	paid := topupWithStatus(t, pool, domain.TopupPaid)
+	owner := walletOwner(t, pool, paid.WalletID)
+
+	got, err := postgres.NewTopupRepository(pool).GetUserTopup(t.Context(), owner, paid.ID)
+	if err != nil {
+		t.Fatalf("GetUserTopup: %v", err)
+	}
+	if got.ID != paid.ID || got.OrderID != paid.OrderID || got.Amount != paid.Amount ||
+		got.Status != domain.TopupPaid || got.PaidAt == nil || !got.CreatedAt.Equal(paid.CreatedAt) {
+		t.Errorf("got %+v, want the paid top-up %+v", got, paid)
+	}
+	if got.CreatedAt.Location() != time.UTC || got.PaidAt.Location() != time.UTC {
+		t.Errorf("locations = %v, %v; want UTC", got.CreatedAt.Location(), got.PaidAt.Location())
+	}
+}
+
+// Top-up milik user lain terbaca sama persis dengan top-up yang tidak ada.
+func TestGetUserTopup_NotOwned(t *testing.T) {
+	pool := testdb.New(t)
+	repo := postgres.NewTopupRepository(pool)
+	budis := pendingTopup(t, pool)
+	budi := walletOwner(t, pool, budis.WalletID)
+	ani := walletOwner(t, pool, walletWithBalance(t, pool, "ani@example.com", 0).ID)
+
+	for name, args := range map[string][2]uuid.UUID{
+		"other user":       {ani, budis.ID},
+		"unknown topup":    {budi, uuid.New()},
+		"user id as topup": {budi, budi},
+	} {
+		if _, err := repo.GetUserTopup(t.Context(), args[0], args[1]); !errors.Is(err, domain.ErrTopupNotFound) {
+			t.Errorf("%s: err = %v, want %v", name, err, domain.ErrTopupNotFound)
+		}
+	}
+}
+
+// walletOwner membaca user pemilik wallet langsung dari tabel.
+func walletOwner(t *testing.T, pool *pgxpool.Pool, walletID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var userID uuid.UUID
+	if err := pool.QueryRow(t.Context(), `SELECT user_id FROM wallets WHERE id = $1`, walletID).Scan(&userID); err != nil {
+		t.Fatalf("wallet owner: %v", err)
+	}
+	return userID
+}
+
 // Database yang tidak bisa dihubungi tidak boleh menyamar jadi "top-up sudah bukan pending".
 func TestTopupRepository_DatabaseDown(t *testing.T) {
 	pool := testdb.New(t)
@@ -275,6 +323,9 @@ func TestTopupRepository_DatabaseDown(t *testing.T) {
 	}
 	if _, err := repo.GetTopupByOrderID(t.Context(), "any"); err == nil || errors.Is(err, domain.ErrTopupNotFound) {
 		t.Errorf("GetTopupByOrderID err = %v, want a database error", err)
+	}
+	if _, err := repo.GetUserTopup(t.Context(), uuid.New(), uuid.New()); err == nil || errors.Is(err, domain.ErrTopupNotFound) {
+		t.Errorf("GetUserTopup err = %v, want a database error", err)
 	}
 }
 

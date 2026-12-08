@@ -33,6 +33,14 @@ WHERE id = $1 AND status = 'pending';
 -- status lewat UPDATE bersyarat di atas, atau lewat CreditTopup yang mengunci baris (LockTopupByID).
 SELECT * FROM topups WHERE order_id = $1;
 
+-- name: GetUserTopup :one
+-- Status top-up untuk pemiliknya (halaman status frontend). Kepemilikan dicek di query yang sama:
+-- top-up milik user lain tidak pernah terbaca, jadi hasilnya sama dengan top-up yang tidak ada.
+SELECT t.*
+FROM topups t
+JOIN wallets w ON w.id = t.wallet_id
+WHERE t.id = sqlc.arg(id) AND w.user_id = sqlc.arg(user_id);
+
 -- name: LockTopupByID :one
 -- Mengunci baris top-up sampai transaction kredit selesai. Inilah penjaga kredit ganda: notifikasi
 -- paid yang datang bersamaan antre di sini, dan yang kedua melihat status sudah bukan pending.

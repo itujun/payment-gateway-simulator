@@ -173,6 +173,7 @@ func NewRouter(log *zap.Logger, deps Dependencies) (*gin.Engine, error) {
 	if features.MidtransTopup {
 		topupHandler := &topupHandler{topups: deps.Topup}
 		walletRoutes.POST("/topup", limit(ruleTopupUser, middleware.ByUser), topupHandler.create)
+		walletRoutes.GET("/topups/:id", limit(ruleUserRead, middleware.ByUser), topupHandler.get)
 		// Dipanggil server Midtrans: tanpa Auth (keaslian dari signature) dan tanpa rate limit
 		// (IP Midtrans berganti-ganti, dan retry-nya tidak boleh ditolak 429).
 		api.POST("/webhooks/midtrans", topupHandler.notification)

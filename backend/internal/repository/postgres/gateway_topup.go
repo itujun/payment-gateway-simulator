@@ -88,6 +88,18 @@ func (r *TopupRepository) GetTopupByOrderID(ctx context.Context, orderID string)
 	return toDomainTopup(row)
 }
 
+// GetUserTopup membaca top-up milik userID. Tidak ada atau milik user lain → ErrTopupNotFound.
+func (r *TopupRepository) GetUserTopup(ctx context.Context, userID, id uuid.UUID) (domain.Topup, error) {
+	row, err := sqlcgen.New(r.pool).GetUserTopup(ctx, sqlcgen.GetUserTopupParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Topup{}, domain.ErrTopupNotFound
+	}
+	if err != nil {
+		return domain.Topup{}, fmt.Errorf("get topup %s for user %s: %w", id, userID, err)
+	}
+	return toDomainTopup(row)
+}
+
 // CreditTopup menandai top-up paid dan mengkredit wallet-nya dalam satu transaction. Urutan lock
 // topups → wallets (database-design Bagian 5): jalur lain yang memegang lock wallet (transfer,
 // top-up simulasi) tidak pernah menunggu baris topups yang sudah ada, jadi tidak bisa deadlock.

@@ -2373,6 +2373,89 @@ const docTemplate = `{
                 }
             }
         },
+        "/wallet/topups/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the status of one of the caller's top-ups: pending can still change; paid, failed, and expired are final.\nA top-up that belongs to another user is answered exactly like one that does not exist (404 TOPUP_NOT_FOUND).\nThe payment link is not repeated here. The route only exists when Midtrans is configured (otherwise 404 NOT_FOUND).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Get a Midtrans top-up status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Top-up ID (topup_id, same as order_id)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TopupStatus"
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "type": "string",
+                                "description": "no-store"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "VALIDATION_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "UNAUTHORIZED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "FORBIDDEN (not a user account)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "TOPUP_NOT_FOUND, or NOT_FOUND (Midtrans is not configured)",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "RATE_LIMITED",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/wallet/transactions": {
             "get": {
                 "security": [
@@ -3968,6 +4051,65 @@ const docTemplate = `{
                 "amount": {
                     "type": "string",
                     "example": "50000"
+                }
+            }
+        },
+        "TopupStatus": {
+            "type": "object",
+            "required": [
+                "amount",
+                "created_at",
+                "currency",
+                "expires_at",
+                "order_id",
+                "paid_at",
+                "status",
+                "topup_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "50000.00"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "IDR"
+                    ],
+                    "example": "IDR"
+                },
+                "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "order_id": {
+                    "type": "string",
+                    "example": "0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"
+                },
+                "paid_at": {
+                    "description": "PaidAt null kecuali status paid.",
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true
+                },
+                "status": {
+                    "description": "Status pending bisa berubah; paid, failed, dan expired sudah final.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "paid",
+                        "failed",
+                        "expired"
+                    ],
+                    "example": "paid"
+                },
+                "topup_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

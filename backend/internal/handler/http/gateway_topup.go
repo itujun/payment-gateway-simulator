@@ -19,6 +19,7 @@ import (
 // *wallet.TopupService.
 type TopupService interface {
 	CreateTopup(ctx context.Context, in wallet.TopupInput) (wallet.TopupResult, error)
+	GetTopup(ctx context.Context, userID, topupID uuid.UUID) (wallet.TopupResult, error)
 	HandleNotification(ctx context.Context, body []byte) (wallet.NotificationResult, error)
 }
 
@@ -112,6 +113,85 @@ func (h *topupHandler) create(c *gin.Context) {
 	// Link pembayaran milik satu user: jangan disimpan di cache browser.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, newTopupResponse(result))
+}
+
+// topupStatusResponse adalah status satu top-up Midtrans. Sengaja tanpa snap_token dan
+// redirect_url: endpoint ini untuk memantau, link pembayaran hanya diberikan saat top-up dibuat.
+type topupStatusResponse struct {
+	TopupID  uuid.UUID `json:"topup_id" swaggertype:"string" format:"uuid"`
+	OrderID  string    `json:"order_id" example:"0196b3f2-7c1e-7d4a-9e1f-3a5b6c7d8e9f"`
+	Amount   string    `json:"amount" example:"50000.00"`
+	Currency string    `json:"currency" example:"IDR" enums:"IDR"`
+	// Status pending bisa berubah; paid, failed, dan expired sudah final.
+	Status    string    `json:"status" example:"paid" enums:"pending,paid,failed,expired"`
+	ExpiresAt time.Time `json:"expires_at" format:"date-time"`
+	// PaidAt null kecuali status paid.
+	PaidAt    *time.Time `json:"paid_at" format:"date-time" extensions:"x-nullable"`
+	CreatedAt time.Time  `json:"created_at" format:"date-time"`
+} //	@name	TopupStatus
+
+func newTopupStatusResponse(r wallet.TopupResult) topupStatusResponse {
+	return topupStatusResponse{
+		TopupID:   r.Topup.ID,
+		OrderID:   r.Topup.OrderID,
+		Amount:    r.Topup.Amount.String(),
+		Currency:  currencyIDR,
+		Status:    string(r.Topup.Status),
+		ExpiresAt: r.ExpiresAt,
+		PaidAt:    r.Topup.PaidAt,
+		CreatedAt: r.Topup.CreatedAt,
+	}
+}
+
+// get menangani GET /api/v1/wallet/topups/{id}: status top-up milik pemilik access token. Halaman
+// status frontend memanggilnya berulang sampai status bukan pending.
+//
+//	@Summary		Get a Midtrans top-up status
+//	@Description	Returns the status of one of the caller's top-ups: pending can still change; paid, failed, and expired are final.
+//	@Description	A top-up that belongs to another user is answered exactly like one that does not exist (404 TOPUP_NOT_FOUND).
+//	@Description	The payment link is not repeated here. The route only exists when Midtrans is configured (otherwise 404 NOT_FOUND).
+//	@Tags			wallet
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			id	path		string	true	"Top-up ID (topup_id, same as order_id)"	format(uuid)
+//	@Success		200	{object}	topupStatusResponse
+//	@Header			200	{string}	Cache-Control		"no-store"
+//	@Failure		400	{object}	apierror.Response	"VALIDATION_ERROR"
+//	@Failure		401	{object}	apierror.Response	"UNAUTHORIZED"
+//	@Failure		403	{object}	apierror.Response	"FORBIDDEN (not a user account)"
+//	@Failure		404	{object}	apierror.Response	"TOPUP_NOT_FOUND, or NOT_FOUND (Midtrans is not configured)"
+//	@Failure		429	{object}	apierror.Response	"RATE_LIMITED"
+//	@Header			429	{integer}	Retry-After			"Seconds to wait before retrying"
+//	@Failure		500	{object}	apierror.Response	"INTERNAL_ERROR"
+//	@Router			/wallet/topups/{id} [get]
+func (h *topupHandler) get(c *gin.Context) {
+	ctx := c.Request.Context()
+	claims, ok := middleware.ClaimsFrom(c)
+	if !ok {
+		logger.FromContext(ctx).Error("get topup used without Auth")
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		writeError(c, http.StatusBadRequest, codeValidationError, "ID top-up harus UUID")
+		return
+	}
+
+	result, err := h.topups.GetTopup(ctx, claims.UserID, id)
+	switch {
+	case errors.Is(err, domain.ErrTopupNotFound):
+		writeError(c, http.StatusNotFound, codeTopupNotFound, "Top-up tidak ditemukan")
+		return
+	case err != nil:
+		logger.FromContext(ctx).Error("get topup failed", zap.Error(err))
+		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+
+	// Status berubah saat pembayaran masuk: jangan disimpan di cache browser.
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, newTopupStatusResponse(result))
 }
 
 // writeTopupError memetakan error usecase top-up Midtrans ke response.

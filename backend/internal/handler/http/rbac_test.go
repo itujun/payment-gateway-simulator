@@ -87,6 +87,8 @@ var routePolicy = map[string]policy{
 	},
 	// Tanpa idempotency: top-up Midtrans tidak memindahkan saldo (lihat router.go).
 	"POST /api/v1/wallet/topup": {roles: []domain.Role{domain.RoleUser}, limits: limited("topup-user")},
+	// Halaman status memanggilnya berulang (polling); bacaan ringan, berbagi jatah dengan /wallet.
+	"GET /api/v1/wallet/topups/:id": {roles: []domain.Role{domain.RoleUser}, limits: limited("user-read")},
 	// Publik: dipanggil server Midtrans, keasliannya dijaga signature.
 	// Tanpa idempotency: rotasi tidak memindahkan uang (lihat router.go).
 	"POST /api/v1/merchant/api-key/rotate": {roles: merchantOnly, limits: limited("api-key-rotate-user")},

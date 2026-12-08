@@ -91,6 +91,38 @@ func (q *Queries) GetTopupByOrderID(ctx context.Context, orderID string) (Topup,
 	return i, err
 }
 
+const getUserTopup = `-- name: GetUserTopup :one
+SELECT t.id, t.wallet_id, t.order_id, t.amount, t.status, t.snap_token, t.redirect_url, t.paid_at, t.created_at, t.updated_at
+FROM topups t
+JOIN wallets w ON w.id = t.wallet_id
+WHERE t.id = $1 AND w.user_id = $2
+`
+
+type GetUserTopupParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Status top-up untuk pemiliknya (halaman status frontend). Kepemilikan dicek di query yang sama:
+// top-up milik user lain tidak pernah terbaca, jadi hasilnya sama dengan top-up yang tidak ada.
+func (q *Queries) GetUserTopup(ctx context.Context, arg GetUserTopupParams) (Topup, error) {
+	row := q.db.QueryRow(ctx, getUserTopup, arg.ID, arg.UserID)
+	var i Topup
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.OrderID,
+		&i.Amount,
+		&i.Status,
+		&i.SnapToken,
+		&i.RedirectURL,
+		&i.PaidAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockTopupByID = `-- name: LockTopupByID :one
 SELECT id, wallet_id, order_id, amount, status, snap_token, redirect_url, paid_at, created_at, updated_at FROM topups WHERE id = $1 FOR NO KEY UPDATE
 `

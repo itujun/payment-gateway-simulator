@@ -92,6 +92,10 @@ type TopupRepository interface {
 	// ErrTopupNotFound.
 	GetTopupByOrderID(ctx context.Context, orderID string) (Topup, error)
 
+	// GetUserTopup mengembalikan top-up id bila wallet-nya milik userID. Top-up yang tidak ada dan
+	// top-up milik user lain sama-sama ErrTopupNotFound, supaya ID orang lain tidak bisa ditebak.
+	GetUserTopup(ctx context.Context, userID, id uuid.UUID) (Topup, error)
+
 	// CreditTopup menandai top-up id paid dan menambah saldo wallet-nya sebesar nominal top-up,
 	// dalam satu transaction dengan satu baris ledger topup (reference_id = id). Pemilik wallet
 	// yang sudah nonaktif tetap dikredit: uangnya sudah dibayar di gateway.

@@ -85,6 +85,26 @@ type flowGatewayTopup struct {
 	CreatedAt   string `json:"created_at"`
 }
 
+// flowTopupStatus adalah body GET /wallet/topups/{id}.
+type flowTopupStatus struct {
+	TopupID   string  `json:"topup_id"`
+	Amount    string  `json:"amount"`
+	Status    string  `json:"status"`
+	ExpiresAt string  `json:"expires_at"`
+	PaidAt    *string `json:"paid_at"`
+}
+
+// topupStatus membaca status top-up lewat GET /wallet/topups/{id}, seperti halaman status frontend.
+func (f authFlow) topupStatus(p transferParty, id string) flowTopupStatus {
+	f.t.Helper()
+	rec := f.send(call{method: http.MethodGet, path: "/api/v1/wallet/topups/" + id, accessToken: p.access})
+	f.expect(rec, http.StatusOK, "get topup")
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		f.t.Error("topup status is cacheable, want Cache-Control: no-store")
+	}
+	return decode[flowTopupStatus](f.t, rec)
+}
+
 // flowTopupRow adalah kolom topups yang dicek test; NULL dibaca sebagai teks kosong.
 type flowTopupRow struct {
 	walletID, amount, status, snapToken, redirectURL string

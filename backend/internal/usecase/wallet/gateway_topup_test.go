@@ -38,6 +38,23 @@ type fakeTopups struct {
 	creditErr   error
 	creditedID  uuid.UUID
 	creditCalls int
+
+	// Untuk GetTopup: owned dikembalikan GetUserTopup (nil = ErrTopupNotFound).
+	owned         *domain.Topup
+	ownedErr      error
+	gotOwnerUser  uuid.UUID
+	gotOwnerTopup uuid.UUID
+}
+
+func (f *fakeTopups) GetUserTopup(_ context.Context, userID, id uuid.UUID) (domain.Topup, error) {
+	f.gotOwnerUser, f.gotOwnerTopup = userID, id
+	if f.ownedErr != nil {
+		return domain.Topup{}, f.ownedErr
+	}
+	if f.owned == nil {
+		return domain.Topup{}, domain.ErrTopupNotFound
+	}
+	return *f.owned, nil
 }
 
 func (f *fakeTopups) CreateTopup(_ context.Context, walletID uuid.UUID, amount domain.Money) (domain.Topup, error) {
@@ -333,5 +350,57 @@ func TestCreateTopup_AttachFails(t *testing.T) {
 	}
 	if got != (TopupResult{}) {
 		t.Errorf("result = %+v, want zero value", got)
+	}
+}
+
+func TestGetTopup(t *testing.T) {
+	f := newTopupFixture()
+	paidAt := f.topup.CreatedAt.Add(90 * time.Second)
+	owned := f.topup
+	owned.Status, owned.PaidAt = domain.TopupPaid, &paidAt
+	f.topups.owned = &owned
+
+	got, err := f.service().GetTopup(t.Context(), f.userID, f.topup.ID)
+	if err != nil {
+		t.Fatalf("GetTopup: %v", err)
+	}
+
+	if f.topups.gotOwnerUser != f.userID || f.topups.gotOwnerTopup != f.topup.ID {
+		t.Errorf("repository asked for user %s topup %s, want %s %s",
+			f.topups.gotOwnerUser, f.topups.gotOwnerTopup, f.userID, f.topup.ID)
+	}
+	if got.Topup.Status != domain.TopupPaid || got.Topup.PaidAt == nil || !got.Topup.PaidAt.Equal(paidAt) {
+		t.Errorf("topup = %+v, want the repository row unchanged", got.Topup)
+	}
+	// Sama dengan batas bayar saat top-up dibuat: created_at dipotong ke detik + 60 menit.
+	if want := time.Date(2026, 11, 28, 11, 15, 30, 0, time.UTC); !got.ExpiresAt.Equal(want) {
+		t.Errorf("ExpiresAt = %s, want %s", got.ExpiresAt, want)
+	}
+	// Link pembayaran tidak diulang di sini.
+	if got.Session != (domain.PaymentSession{}) {
+		t.Errorf("Session = %+v, want empty", got.Session)
+	}
+}
+
+func TestGetTopup_Errors(t *testing.T) {
+	dbErr := errors.New("connection refused")
+	tests := []struct {
+		name    string
+		repoErr error
+		want    error
+	}{
+		{name: "not found or not owned", want: domain.ErrTopupNotFound},
+		{name: "repository fails", repoErr: dbErr, want: dbErr},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newTopupFixture()
+			f.topups.ownedErr = tt.repoErr
+
+			_, err := f.service().GetTopup(t.Context(), f.userID, f.topup.ID)
+			if !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }
