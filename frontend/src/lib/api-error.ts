@@ -17,6 +17,10 @@ export const ErrorCode = {
   PaymentGatewayError: "PAYMENT_GATEWAY_ERROR",
   BalanceLimitExceeded: "BALANCE_LIMIT_EXCEEDED",
   TopupNotFound: "TOPUP_NOT_FOUND",
+  // Transfer (handler/http writeTransferError).
+  RecipientNotFound: "RECIPIENT_NOT_FOUND",
+  SelfTransfer: "SELF_TRANSFER",
+  InsufficientBalance: "INSUFFICIENT_BALANCE",
   // Idempotency-Key (middleware.Idempotency).
   IdempotencyInProgress: "IDEMPOTENCY_IN_PROGRESS",
   IdempotencyKeyReused: "IDEMPOTENCY_KEY_REUSED",

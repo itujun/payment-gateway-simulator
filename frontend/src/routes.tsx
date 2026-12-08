@@ -73,7 +73,9 @@ export const routes: RouteObject[] = [
           },
           {
             path: "transfer",
-            element: <PlaceholderPage title="Transfer" task="T3.5" />,
+            lazy: page(() =>
+              import("@/routes/user/transfer").then((m) => m.TransferPage),
+            ),
           },
         ],
       },

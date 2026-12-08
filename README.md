@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`, register a user, and log in. The **Top-up** page (`/user/topup`) offers the simulated top-up and, when `MIDTRANS_SERVER_KEY` is set, the Midtrans one.
+Open `http://localhost:5173`, register a user, and log in. The **Top-up** page (`/user/topup`) offers the simulated top-up and, when `MIDTRANS_SERVER_KEY` is set, the Midtrans one. To try a transfer, register a second user, copy its wallet number from its dashboard, and send money from the **Transfer** page (`/user/transfer`); the summary step is shown before anything is sent, and a retry after a lost response reuses the same `Idempotency-Key`, so the money never moves twice.
 
 Stop everything with `docker compose down`. Add `-v` to also delete the database volume.
 

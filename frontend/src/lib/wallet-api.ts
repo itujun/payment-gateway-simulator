@@ -121,27 +121,59 @@ export interface SimulatedTopup {
   created_at: string;
 }
 
+/** Hasil POST ber-Idempotency-Key: `replayed` true bila backend memutar ulang jawaban lama. */
+export interface IdempotentResult<T> {
+  receipt: T;
+  replayed: boolean;
+}
+
 /**
- * Top-up simulasi (jalur cadangan demo). `idempotencyKey` wajib: kiriman ulang dengan key sama
- * tidak menambah saldo dua kali. `replayed` true bila backend memutar ulang jawaban request
- * sebelumnya (`Idempotent-Replayed: true`), bukan memproses lagi.
+ * POST mutasi uang. Kiriman ulang dengan key yang sama tidak diproses dua kali; bila backend
+ * memutar ulang jawaban request sebelumnya, header `Idempotent-Replayed: true` ikut terkirim.
  */
-export async function simulateTopup(
-  amount: Money,
+async function idempotentPost<T>(
+  path: string,
+  body: unknown,
   idempotencyKey: string,
-): Promise<{ receipt: SimulatedTopup; replayed: boolean }> {
-  const { data, headers } = await apiWithHeaders<SimulatedTopup>(
-    "/wallet/topup/simulated",
-    {
-      method: "POST",
-      body: { amount },
-      headers: { "Idempotency-Key": idempotencyKey },
-    },
-  );
+): Promise<IdempotentResult<T>> {
+  const { data, headers } = await apiWithHeaders<T>(path, {
+    method: "POST",
+    body,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
   return {
     receipt: data,
     replayed: headers.get("Idempotent-Replayed") === "true",
   };
+}
+
+/** Top-up simulasi (jalur cadangan demo). Saldo langsung bertambah. */
+export function simulateTopup(
+  amount: Money,
+  idempotencyKey: string,
+): Promise<IdempotentResult<SimulatedTopup>> {
+  return idempotentPost("/wallet/topup/simulated", { amount }, idempotencyKey);
+}
+
+/**
+ * `POST /api/v1/wallet/transfer`: struk transfer. `balance_after` adalah saldo PENGIRIM; saldo
+ * penerima tidak pernah dikirim ke pengirim.
+ */
+export interface Transfer {
+  reference_id: string;
+  from_wallet_id: string;
+  to_wallet_id: string;
+  amount: Money;
+  balance_after: Money;
+  currency: "IDR";
+  created_at: string;
+}
+
+export function transfer(
+  input: { to_wallet_id: string; amount: Money },
+  idempotencyKey: string,
+): Promise<IdempotentResult<Transfer>> {
+  return idempotentPost("/wallet/transfer", input, idempotencyKey);
 }
 
 /**
