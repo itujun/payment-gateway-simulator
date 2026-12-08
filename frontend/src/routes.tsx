@@ -8,7 +8,6 @@ import {
   RouteErrorPage,
 } from "@/components/status-screens";
 import { PublicOnly, RequireRole, SessionRestore } from "@/routes/guards";
-import { PlaceholderPage } from "@/routes/placeholder";
 
 /**
  * Halaman di-lazy-load: kodenya dipecah ke file JS sendiri dan baru diunduh saat halaman itu
@@ -120,7 +119,11 @@ export const routes: RouteObject[] = [
         children: [
           {
             index: true,
-            element: <PlaceholderPage title="Dashboard Admin" task="T3.10" />,
+            lazy: page(() =>
+              import("@/routes/admin/accounts").then(
+                (m) => m.AdminAccountsPage,
+              ),
+            ),
           },
         ],
       },

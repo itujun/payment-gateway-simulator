@@ -38,7 +38,7 @@ describe("pemulihan sesi saat halaman dimuat", () => {
   it.each([
     ["user", "/user", "Dashboard User", "budi@example.com"],
     ["merchant", "/merchant", "Dashboard Merchant", "toko@example.com"],
-    ["admin", "/admin", "Dashboard Admin", "admin@paywaysim.id"],
+    ["admin", "/admin", "Akun", "admin@paywaysim.id"],
   ] as const)(
     "cookie sah %s: / → %s dengan layout role itu",
     async (role, path, heading, email) => {

@@ -31,6 +31,9 @@ export const ErrorCode = {
   PaymentNotRefundable: "PAYMENT_NOT_REFUNDABLE",
   // Buat invoice (handler/http writeCreatePaymentError).
   CallbackURLRequired: "CALLBACK_URL_REQUIRED",
+  // Panel admin (handler/http setAccountStatus).
+  UserNotFound: "USER_NOT_FOUND",
+  AdminAccountProtected: "ADMIN_ACCOUNT_PROTECTED",
   // Idempotency-Key (middleware.Idempotency).
   IdempotencyInProgress: "IDEMPOTENCY_IN_PROGRESS",
   IdempotencyKeyReused: "IDEMPOTENCY_KEY_REUSED",

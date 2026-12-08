@@ -122,7 +122,7 @@ printf '%s\n' "$ADMIN_PASSWORD" | docker compose exec -T api /admin -email admin
 unset ADMIN_PASSWORD
 ```
 
-The command needs only `DATABASE_URL`. Then log in through `POST /api/v1/auth/login` as usual; the access token carries the `admin` role.
+The command needs only `DATABASE_URL`. Then log in on the frontend login page (or through `POST /api/v1/auth/login`); the access token carries the `admin` role. The admin panel (`/admin`) lists every account with a role filter and email search, and deactivates or reactivates user and merchant accounts (deactivating also revokes all their sessions); admin accounts cannot be changed from the panel.
 
 ## Common Commands
 
