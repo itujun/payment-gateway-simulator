@@ -18,3 +18,11 @@ const idr = new Intl.NumberFormat("id-ID", {
 export function formatIDR(amount: Money): string {
   return idr.format(amount);
 }
+
+/** Dengan tanda arah untuk riwayat: `+Rp 50.000` (masuk) atau `Rp 50.000` dengan tanda minus matematika U+2212 (keluar). */
+export function formatSignedIDR(
+  amount: Money,
+  direction: "credit" | "debit",
+): string {
+  return `${direction === "credit" ? "+" : "\u2212"}${formatIDR(amount)}`;
+}

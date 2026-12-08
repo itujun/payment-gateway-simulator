@@ -79,6 +79,15 @@ export async function request(
 }
 
 /**
+ * Satu halaman daftar keyset dari backend (riwayat, daftar invoice, dst.). `next_cursor` null
+ * berarti halaman terakhir; selain itu kirim sebagai query `cursor` untuk halaman berikutnya.
+ */
+export interface CursorPage<T> {
+  data: T[];
+  next_cursor: string | null;
+}
+
+/**
  * Request lalu baca body JSON sebagai `T`; 204 menghasilkan `undefined`.
  * `T` mengikuti kontrak backend (Swagger) dan tidak divalidasi saat runtime.
  */

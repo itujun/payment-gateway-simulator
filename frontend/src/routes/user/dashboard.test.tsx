@@ -19,6 +19,7 @@ const REFRESH = "/api/v1/auth/refresh";
 const LOGOUT = "/api/v1/auth/logout";
 const WALLET = "/api/v1/wallet";
 const CONFIG = "/api/v1/config";
+const TRANSACTIONS = "/api/v1/wallet/transactions";
 const WALLET_ID = "0193b8a0-0000-7000-8000-00000000aaaa";
 
 function wallet(balance: string) {
@@ -36,6 +37,8 @@ beforeEach(() => {
   api.routes[REFRESH] = () => json(200, tokenBody("tok"));
   api.routes[WALLET] = () => wallet("150000.50");
   api.routes[CONFIG] = () => features(true, true);
+  // Riwayat (T3.3c) diuji di transaction-history.test.tsx; di sini cukup kosong.
+  api.routes[TRANSACTIONS] = () => json(200, { data: [], next_cursor: null });
 });
 
 afterEach(() => {

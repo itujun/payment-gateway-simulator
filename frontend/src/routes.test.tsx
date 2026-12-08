@@ -200,9 +200,10 @@ describe("keluar", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Keluar" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "pesan INTERNAL_ERROR",
-    );
+    // Dicari lewat teks: halaman dashboard juga bisa menampilkan alert miliknya sendiri
+    // (saldo/riwayat tidak dijawab backend palsu di test ini).
+    const alert = await screen.findByText("pesan INTERNAL_ERROR");
+    expect(alert.getAttribute("role")).toBe("alert");
     expect(router.state.location.pathname).toBe("/user");
     expect(getSession()).not.toBeNull();
     expect(

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { BalanceCard } from "@/components/wallet/balance-card";
+import { TransactionHistory } from "@/components/wallet/transaction-history";
 import { useFeature } from "@/lib/config-api";
 
 export function UserDashboardPage() {
@@ -11,7 +12,7 @@ export function UserDashboardPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Dashboard User</h1>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
         <BalanceCard actions={<WalletActions />} />
-        {/* Riwayat transaksi menyusul di T3.3c. */}
+        <TransactionHistory />
       </div>
     </section>
   );
