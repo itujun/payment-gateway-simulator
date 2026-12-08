@@ -98,7 +98,11 @@ export const routes: RouteObject[] = [
         children: [
           {
             index: true,
-            element: <PlaceholderPage title="Dashboard Merchant" task="T3.7" />,
+            lazy: page(() =>
+              import("@/routes/merchant/dashboard").then(
+                (m) => m.MerchantDashboardPage,
+              ),
+            ),
           },
         ],
       },
