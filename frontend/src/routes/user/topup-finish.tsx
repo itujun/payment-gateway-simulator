@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
+import { ProblemAlert } from "@/components/problem-alert";
 import { QueryError } from "@/components/query-error";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TopupStatusCard } from "@/components/wallet/topup-status-card";
 import { ErrorCode, isApiError } from "@/lib/api-error";
@@ -21,6 +18,8 @@ export const POLL_INTERVAL_MS = 3_000;
  * bersama `/me` dan `/wallet`). Setelah ini, user memeriksa sendiri lewat tombol "Cek lagi".
  */
 export const POLL_WINDOW_MS = 120_000;
+
+const toTopup = { to: "/user/topup", label: "Ke halaman top-up" };
 
 /**
  * Tujuan browser setelah Snap (`MIDTRANS_FINISH_URL`): `/user/topups/finish?order_id=...`.
@@ -39,10 +38,10 @@ export function TopupFinishPage() {
         // key: order lain = pemeriksaan baru (jendela 2 menit dimulai lagi).
         <TopupWatcher key={orderId} id={orderId} />
       ) : (
-        <Problem title="Tautan status tidak lengkap">
+        <ProblemAlert title="Tautan status tidak lengkap" action={toTopup}>
           Alamat ini tidak memuat order ID yang benar. Buka lagi dari halaman
           top-up.
-        </Problem>
+        </ProblemAlert>
       )}
     </section>
   );
@@ -92,9 +91,9 @@ function TopupWatcher({ id }: { id: string }) {
       isApiError(topup.error, ErrorCode.NotFound)
     ) {
       return (
-        <Problem title="Top-up tidak ditemukan">
+        <ProblemAlert title="Top-up tidak ditemukan" action={toTopup}>
           Top-up ini tidak ada di akunmu.
-        </Problem>
+        </ProblemAlert>
       );
     }
     return (
@@ -119,20 +118,5 @@ function TopupWatcher({ id }: { id: string }) {
         void topup.refetch();
       }}
     />
-  );
-}
-
-function Problem({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Alert>
-      <CircleAlertIcon aria-hidden />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>
-        <p>{children}</p>
-        <Button asChild variant="outline" size="sm" className="mt-2">
-          <Link to="/user/topup">Ke halaman top-up</Link>
-        </Button>
-      </AlertDescription>
-    </Alert>
   );
 }

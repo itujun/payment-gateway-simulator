@@ -80,6 +80,19 @@ export const routes: RouteObject[] = [
         ],
       },
       {
+        // Halaman bayar milik role user di luar /user: alamatnya `checkout_url` dari backend.
+        // Tanpa path di layout ini, jadi `/pay` tanpa ID jatuh ke 404.
+        element: <RequireRole role="user" />,
+        children: [
+          {
+            path: "pay/:id",
+            lazy: page(() =>
+              import("@/routes/pay").then((m) => m.CheckoutPage),
+            ),
+          },
+        ],
+      },
+      {
         path: "merchant",
         element: <RequireRole role="merchant" />,
         children: [
