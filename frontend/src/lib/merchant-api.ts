@@ -89,3 +89,27 @@ export const merchantPaymentsQuery = () =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
+
+/**
+ * `PATCH /api/v1/merchant/callback-url`: ubah callback default. Jawabannya profil lengkap yang
+ * sudah tersimpan, jadi pemanggil cukup menaruhnya di cache (`setQueryData`) tanpa request ulang.
+ * Invoice lama tidak ikut berubah: setiap invoice menyimpan callback URL-nya sendiri saat dibuat.
+ */
+export function updateCallbackURL(
+  callbackURL: string,
+): Promise<MerchantProfile> {
+  return api<MerchantProfile>("/merchant/callback-url", {
+    method: "PATCH",
+    body: { callback_url: callbackURL },
+  });
+}
+
+/**
+ * `GET /api/v1/merchant/webhook-secret`: kunci HMAC-SHA256 untuk memeriksa header
+ * `PayWaySim-Signature`. Sengaja bukan `queryOptions`: secret hanya diminta saat tombol diklik,
+ * tidak disimpan di cache TanStack Query, dan tidak dibaca ulang saat tab difokus (jatahnya
+ * `merchant-settings-user`, 30 per jam).
+ */
+export function fetchWebhookSecret(): Promise<{ webhook_secret: string }> {
+  return api<{ webhook_secret: string }>("/merchant/webhook-secret");
+}

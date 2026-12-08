@@ -1,5 +1,6 @@
 import { MerchantBalanceCard } from "@/components/merchant/merchant-balance-card";
 import { PaymentList } from "@/components/merchant/payment-list";
+import { WebhookSettings } from "@/components/merchant/webhook-settings";
 
 export function MerchantDashboardPage() {
   return (
@@ -8,7 +9,10 @@ export function MerchantDashboardPage() {
         Dashboard Merchant
       </h1>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
-        <MerchantBalanceCard />
+        <div className="flex flex-col gap-6">
+          <MerchantBalanceCard />
+          <WebhookSettings />
+        </div>
         <PaymentList />
       </div>
     </section>
