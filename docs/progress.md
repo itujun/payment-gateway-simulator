@@ -4,8 +4,8 @@ Catatan antar sesi. Perbarui di commit yang sama dengan task yang diselesaikan.
 
 ## Status
 
-- **Selesai:** Fase 0, 1 (termasuk top-up Midtrans T1.12–T1.15), dan 2 tuntas; T4.2 dan T4.5 tuntas. Fase 3: T3.1 (a/b) dan T3.2 (a/b) tuntas; T3.3 dipecah a/b/c (dipilih Juna), T3.3a (`GET /api/v1/config`) selesai di folder Claude, menunggu Juna mengetik ulang. Semua selesai di kedua folder dengan CI hijau; terakhir di-push T3.2b (`1e27c9b`). DB lokal Juna di versi migration 15. Rincian per task: `docs/progress-archive.md`.
-- **Berikutnya:** T3.3b (TanStack Query, lazy-load halaman per role karena bundle sudah 534 kB, kartu saldo + nomor wallet + tombol Salin, tombol Top-up/Top-up Simulasi/Transfer berupa tautan ke halaman T3.4/T3.5, tombol disembunyikan sesuai `GET /config`; saldo diambil ulang saat tab difokus dan setelah mutasi, tanpa polling), lalu T3.3c (riwayat transaksi: "muat lebih banyak", filter jenis dan tanggal di URL). T2.16 tuntas (a: profil + callback default, b-1/b-2: daftar invoice, c: riwayat refund, d: baca webhook secret). T4.6 dan T4.7 (deploy) tetap di Fase 4 setelah T4.4. Job pembersih top-up pending (Isu Terbuka) tetap ditunda sampai top-up yang menggantung mulai terlihat; bila dibuat, cukup job baru di `internal/worker`.
+- **Selesai:** Fase 0, 1 (termasuk top-up Midtrans T1.12–T1.15), dan 2 tuntas; T4.2 dan T4.5 tuntas. Fase 3: T3.1 (a/b) dan T3.2 (a/b) tuntas; T3.3 dipecah a/b/c (dipilih Juna); T3.3a (`GET /api/v1/config`) selesai di kedua folder (commit Juna `d7e3863` + docs `f42c694`; push pertama tidak sampai ke GitHub, diulang Juna, `origin/main` = `f42c694`). T3.3b (TanStack Query, lazy-load, kartu saldo + tombol) selesai di folder Claude, menunggu Juna. Semua selesai di kedua folder dengan CI hijau; terakhir di-push T3.2b (`1e27c9b`). DB lokal Juna di versi migration 15. Rincian per task: `docs/progress-archive.md`.
+- **Berikutnya:** T3.3c (riwayat transaksi: "muat lebih banyak", filter jenis dan tanggal di URL). T2.16 tuntas (a: profil + callback default, b-1/b-2: daftar invoice, c: riwayat refund, d: baca webhook secret). T4.6 dan T4.7 (deploy) tetap di Fase 4 setelah T4.4. Job pembersih top-up pending (Isu Terbuka) tetap ditunda sampai top-up yang menggantung mulai terlihat; bila dibuat, cukup job baru di `internal/worker`.
 - **Repo Juna:** `git@github.com:itujun/payment-gateway-simulator.git`, branch `main`, sudah di-push lewat SSH
 - **Lingkungan:** Node v24.18.0 + npm 11.16.0 (nvm); Docker terpasang (daemon perlu dinyalakan dulu bila mati); CLI `migrate` v4.19.1 terpasang; `golangci-lint` v2.15.0 terpasang di `~/go/bin` (dibangun dengan go1.27.3); `sqlc` v1.31.1 terpasang di `~/go/bin`; `swag` v1.16.6 lewat `go tool swag` (tidak perlu dipasang; `swag --version` tetap mencetak v1.16.4, bug rilis swag)
 
@@ -23,6 +23,7 @@ Juna boleh mengubah kode saat mengetik ulang, jadi repo Juna adalah acuan untuk 
 
 Catatan per task (T0.3 sampai T3.2b) ada di `docs/progress-archive.md`. Ringkasan cara belajar yang berhasil:
 
+- Satu halaman visual per task: sub-task (a, b, c) menjadi bagian di halaman yang sama dengan daftar isi, bukan halaman terpisah (diminta Juna di T3.3b; T3.3 = https://claude.ai/artifact/QyaYxtcDsoTjaMpJ5r2Xwp).
 - Penjelasan paling efektif lewat halaman visual berwarna (artifact private) dengan nama asli dari kode di seluruh halaman, analogi hanya di kotak legenda atau untuk menjelaskan perilaku; simulator interaktif, tabel mutasi → test.
 - Setiap sub-task ditutup dengan walkthrough visual, lalu satu atau dua pertanyaan cek di terminal; jawabannya baru diberikan setelah Juna menjawab (jawaban terlipat di halaman membuat Juna menyalin).
 - Penjelasan teks/tabel panjang di terminal sulit dicerna; satu cerita berkelanjutan + kode minimal lebih berhasil. Juna suka penjelasan singkat dan per baris.
@@ -302,7 +303,7 @@ Tabel lengkap di `docs/progress-archive.md`. Setiap task selesai: tambahkan satu
 
 ## Isu Terbuka
 
-- Bundle JS 534 kB (gzip 170 kB) sejak T3.2b, melewati batas peringatan 500 kB Vite. Belum mengganggu; pecah per role dengan `lazy` di `routes.tsx` saat halaman dashboard mulai berisi (T3.3/T3.7/T3.10).
+- Ditutup T3.3b: halaman di-lazy-load, bundle awal 534 → 386 kB (gzip 125 kB), peringatan Vite hilang. Zod + react-hook-form kini chunk terpisah (133 kB) yang diunduh halaman login/register.
 - T4.6 (Caddy): frontend memakai routing browser (`/user`, `/merchant`, ...), jadi membuka atau me-reload alamat selain `/` harus tetap dijawab `index.html` (`try_files {path} /index.html`), kecuali `/api/*` yang diteruskan ke backend. Di dev Vite sudah melakukannya.
 - Web Locks hanya ada di konteks aman (HTTPS/`localhost`): membuka dev server dari HP lewat `http://<IP-laptop>:5173` dengan dua tab bisa memicu deteksi reuse dan mencabut semua sesi akun itu (dibahas di walkthrough T3.1a). Untuk uji dari HP pakai satu tab, atau tunnel HTTPS.
 - Webhook secret belum bisa dirotasi (T2.16d hanya membaca). Bila secret bocor, satu-satunya jalan sekarang lewat database. PaySim punya `POST /merchant/webhook-secret/rotate`; tambahkan bila dashboard merchant (T3.7) membutuhkannya. Rotasi mematikan tanda tangan lama seketika, jadi pertimbangkan masa transisi (dua secret berlaku sebentar) seperti Stripe.
