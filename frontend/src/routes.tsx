@@ -63,6 +63,15 @@ export const routes: RouteObject[] = [
             ),
           },
           {
+            // MIDTRANS_FINISH_URL: browser kembali ke sini setelah Snap.
+            path: "topups/finish",
+            lazy: page(() =>
+              import("@/routes/user/topup-finish").then(
+                (m) => m.TopupFinishPage,
+              ),
+            ),
+          },
+          {
             path: "transfer",
             element: <PlaceholderPage title="Transfer" task="T3.5" />,
           },

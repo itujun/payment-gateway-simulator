@@ -143,3 +143,37 @@ export async function simulateTopup(
     replayed: headers.get("Idempotent-Replayed") === "true",
   };
 }
+
+/**
+ * `GET /api/v1/wallet/topups/{id}`: status top-up Midtrans milik user ini (T3.4a). `pending` bisa
+ * berubah; `paid`, `failed`, dan `expired` sudah final. Top-up milik orang lain dijawab 404, sama
+ * dengan ID yang tidak ada.
+ */
+export interface TopupStatus {
+  topup_id: string;
+  order_id: string;
+  amount: Money;
+  currency: "IDR";
+  status: "pending" | "paid" | "failed" | "expired";
+  expires_at: string;
+  /** null kecuali `paid`. */
+  paid_at: string | null;
+  created_at: string;
+}
+
+/**
+ * Di luar `walletKeys.all` dengan sengaja: setelah top-up `paid`, `walletKeys.all` di-invalidate
+ * dan status yang sudah final tidak perlu ikut diminta ulang. Dibuang bersama cache lain saat
+ * sesi berganti (`bindSessionToCache`).
+ */
+export const topupKeys = {
+  all: ["topup"] as const,
+  detail: (id: string) => [...topupKeys.all, id] as const,
+};
+
+export const topupStatusQuery = (id: string) =>
+  queryOptions({
+    queryKey: topupKeys.detail(id),
+    queryFn: ({ signal }) =>
+      api<TopupStatus>(`/wallet/topups/${encodeURIComponent(id)}`, { signal }),
+  });
