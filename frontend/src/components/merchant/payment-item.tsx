@@ -1,4 +1,5 @@
 import { CopyButton } from "@/components/copy-button";
+import { RefundAction } from "@/components/merchant/refund-action";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/datetime";
 import type {
@@ -111,6 +112,7 @@ export function PaymentItem({ payment }: { payment: MerchantPayment }) {
           <CopyButton value={shareLink} />
         </div>
       )}
+      <RefundAction payment={payment} />
     </li>
   );
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { callbackUrlSchema, invoiceSchema } from "@/lib/merchant-schema";
+import {
+  callbackUrlSchema,
+  invoiceSchema,
+  refundSchema,
+} from "@/lib/merchant-schema";
 
 const parse = (callback_url: string) =>
   callbackUrlSchema.safeParse({ callback_url });
@@ -124,5 +128,25 @@ describe("invoiceSchema", () => {
     expect(
       invoiceSchema(true).safeParse({ ...base, expires_in: "60" }).success,
     ).toBe(false);
+  });
+});
+
+describe("refundSchema", () => {
+  it("alasan di-trim; kosong boleh", () => {
+    expect(refundSchema.parse({ reason: "  Rusak  " })).toEqual({
+      reason: "Rusak",
+    });
+    expect(refundSchema.parse({ reason: "   " })).toEqual({ reason: "" });
+  });
+
+  it("255 karakter lolos (dihitung per karakter), 256 ditolak", () => {
+    expect(refundSchema.safeParse({ reason: "☕".repeat(255) }).success).toBe(
+      true,
+    );
+    expect(
+      refundSchema
+        .safeParse({ reason: "a".repeat(256) })
+        .error?.issues.map((i) => i.message),
+    ).toEqual(["Alasan refund maksimal 255 karakter"]);
   });
 });

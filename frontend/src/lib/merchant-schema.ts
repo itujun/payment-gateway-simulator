@@ -48,6 +48,19 @@ export const callbackUrlSchema = z.object({
 
 export type CallbackUrlValues = z.output<typeof callbackUrlSchema>;
 
+/**
+ * Teks opsional yang di-trim dengan batas karakter. Dihitung per karakter seperti
+ * `utf8.RuneCountInString` di backend, bukan per unit UTF-16 (`"☕".length` = 1, emoji wajah = 2).
+ */
+function optionalText(max: number, label: string) {
+  return z
+    .string()
+    .trim()
+    .refine((s) => [...s].length <= max, {
+      message: `${label} maksimal ${max} karakter`,
+    });
+}
+
 /** Batas backend (`payment.MaxDescriptionLength`, dalam karakter). */
 export const DESCRIPTION_MAX_CHARS = 255;
 
@@ -77,13 +90,7 @@ export function invoiceSchema(hasDefaultCallback: boolean) {
   const callback = z.string().trim();
   return z.object({
     amount: transferAmountSchema,
-    description: z
-      .string()
-      .trim()
-      // Dihitung per karakter seperti utf8.RuneCountInString, bukan per unit UTF-16.
-      .refine((s) => [...s].length <= DESCRIPTION_MAX_CHARS, {
-        message: `Deskripsi maksimal ${DESCRIPTION_MAX_CHARS} karakter`,
-      }),
+    description: optionalText(DESCRIPTION_MAX_CHARS, "Deskripsi"),
     callback_url: callbackURLRules(
       hasDefaultCallback
         ? callback
@@ -100,3 +107,13 @@ export function invoiceSchema(hasDefaultCallback: boolean) {
 
 export type InvoiceInput = z.input<ReturnType<typeof invoiceSchema>>;
 export type InvoiceValues = z.output<ReturnType<typeof invoiceSchema>>;
+
+/** Batas backend (`refund.MaxReasonLength`, dalam karakter). */
+export const REFUND_REASON_MAX_CHARS = 255;
+
+/** Alasan refund; kosong berarti tanpa alasan (backend menyimpan NULL). */
+export const refundSchema = z.object({
+  reason: optionalText(REFUND_REASON_MAX_CHARS, "Alasan refund"),
+});
+
+export type RefundValues = z.output<typeof refundSchema>;

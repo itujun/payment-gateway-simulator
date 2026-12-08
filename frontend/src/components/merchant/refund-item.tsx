@@ -1,13 +1,9 @@
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/datetime";
-import type { MerchantRefund, RefundFailureCode } from "@/lib/merchant-api";
+import { refundFailureLabel } from "@/lib/merchant-api";
+import type { MerchantRefund } from "@/lib/merchant-api";
 import { formatSignedIDR } from "@/lib/money";
 import { cn } from "@/lib/utils";
-
-const failureLabel: Record<RefundFailureCode, string> = {
-  insufficient_merchant_balance: "Saldo merchant tidak cukup",
-  wallet_balance_limit: "Saldo wallet pembeli akan melewati batas",
-};
 
 /**
  * Satu refund. Refund berhasil mengurangi saldo merchant (tanda minus); refund gagal tidak
@@ -43,7 +39,7 @@ export function RefundItem({ refund }: { refund: MerchantRefund }) {
         </p>
         {failed && refund.failure_code && (
           <p className="text-xs text-destructive">
-            {failureLabel[refund.failure_code]}
+            {refundFailureLabel[refund.failure_code]}
           </p>
         )}
         {refund.reason && (

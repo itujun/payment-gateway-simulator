@@ -26,6 +26,9 @@ export const ErrorCode = {
   PaymentAlreadyPaid: "PAYMENT_ALREADY_PAID",
   PaymentExpired: "PAYMENT_EXPIRED",
   MerchantInactive: "MERCHANT_INACTIVE",
+  // Refund (handler/http writeRefundError).
+  PaymentAlreadyRefunded: "PAYMENT_ALREADY_REFUNDED",
+  PaymentNotRefundable: "PAYMENT_NOT_REFUNDABLE",
   // Buat invoice (handler/http writeCreatePaymentError).
   CallbackURLRequired: "CALLBACK_URL_REQUIRED",
   // Idempotency-Key (middleware.Idempotency).

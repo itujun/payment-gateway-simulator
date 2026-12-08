@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { api, idempotentPost } from "@/lib/api-client";
 import type { CursorPage, IdempotentResult } from "@/lib/api-client";
-import type { InvoiceValues } from "@/lib/merchant-schema";
+import type { InvoiceValues, RefundValues } from "@/lib/merchant-schema";
 import type { Money } from "@/lib/money";
 
 /**
@@ -79,6 +79,12 @@ export interface MerchantRefund {
 
 export type RefundFailureCode =
   "insufficient_merchant_balance" | "wallet_balance_limit";
+
+/** Kalimat untuk refund gagal, dipakai riwayat refund dan hasil tombol Refund. */
+export const refundFailureLabel: Record<RefundFailureCode, string> = {
+  insufficient_merchant_balance: "Saldo merchant tidak cukup",
+  wallet_balance_limit: "Saldo wallet pembeli akan melewati batas",
+};
 
 /**
  * Semua key data merchant diawali `merchantKeys.all`. Setelah membuat invoice (T3.8) atau refund
@@ -203,6 +209,26 @@ export function createPayment(
       ...(values.callback_url !== "" && { callback_url: values.callback_url }),
       expires_in: Number(values.expires_in),
     },
+    idempotencyKey,
+  );
+}
+
+/** `POST /api/v1/merchant/payments/{id}/refund`: refund yang tercatat, berhasil atau gagal. */
+export type CreatedRefund = Omit<MerchantRefund, "payment_description">;
+
+/**
+ * Refund penuh invoice dari dashboard. Jawaban 201 juga untuk refund `failed` (uang tidak
+ * berpindah, invoice tetap `paid`). Body selalu `{"reason": ...}`, juga saat alasan kosong: tanpa
+ * body dan `{}` punya sidik jari Idempotency berbeda, jadi bentuknya dibuat tetap.
+ */
+export function refundPayment(
+  paymentID: string,
+  values: RefundValues,
+  idempotencyKey: string,
+): Promise<IdempotentResult<CreatedRefund>> {
+  return idempotentPost(
+    `/merchant/payments/${encodeURIComponent(paymentID)}/refund`,
+    { reason: values.reason },
     idempotencyKey,
   );
 }
