@@ -72,7 +72,23 @@ export function RegisterPage() {
         description={reveal.registration.user.email}
       >
         <ApiKeyReveal
-          registration={reveal.registration}
+          apiKey={reveal.registration.api_key}
+          description={
+            <>
+              API key untuk{" "}
+              <strong>{reveal.registration.merchant.business_name}</strong>{" "}
+              hanya ditampilkan sekali. Pakai hanya di server (backend) kamu,
+              jangan di kode frontend atau aplikasi mobile.
+            </>
+          }
+          note={
+            <>
+              Webhook secret (untuk memeriksa header{" "}
+              <code>PayWaySim-Signature</code>) bisa dibuka kapan saja dari
+              dashboard merchant.
+            </>
+          }
+          continueLabel="Lanjut ke dashboard"
           continuing={loggingIn}
           onContinue={() => {
             void autoLogin(reveal.credentials);

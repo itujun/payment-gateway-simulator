@@ -54,8 +54,30 @@ export interface MerchantPayment {
   latest_webhook: WebhookSummary | null;
 }
 
-/** Invoice per halaman (backend menerima 1–100, bawaan 20). */
-export const PAYMENTS_PAGE_SIZE = 20;
+/** Baris per halaman daftar merchant (backend menerima 1–100, bawaan 20). */
+export const MERCHANT_PAGE_SIZE = 20;
+
+/** Satu baris `GET /api/v1/merchant/refunds`. Refund selalu penuh: `amount` = nominal invoice. */
+export interface MerchantRefund {
+  refund_id: string;
+  payment_id: string;
+  merchant_id: string;
+  amount: Money;
+  currency: "IDR";
+  /** `failed` = dicoba dan dikirim sebagai webhook `refund.failed`, tetapi uang tidak berpindah. */
+  status: "succeeded" | "failed";
+  /** null untuk refund `succeeded`. */
+  failure_code: RefundFailureCode | null;
+  /** null bila merchant tidak mengisi alasan. */
+  reason: string | null;
+  reference_id: string;
+  processed_at: string;
+  /** Deskripsi invoice yang di-refund; null bila invoice dibuat tanpa deskripsi. */
+  payment_description: string | null;
+}
+
+export type RefundFailureCode =
+  "insufficient_merchant_balance" | "wallet_balance_limit";
 
 /**
  * Semua key data merchant diawali `merchantKeys.all`. Setelah membuat invoice (T3.8) atau refund
@@ -66,7 +88,15 @@ export const merchantKeys = {
   all: ["merchant"] as const,
   profile: () => [...merchantKeys.all, "profile"] as const,
   payments: () => [...merchantKeys.all, "payments"] as const,
+  refunds: () => [...merchantKeys.all, "refunds"] as const,
 };
+
+/** `path?limit=20` untuk halaman pertama, `&cursor=...` untuk halaman berikutnya. */
+function pagePath(path: string, cursor: string | undefined): string {
+  const params = new URLSearchParams({ limit: String(MERCHANT_PAGE_SIZE) });
+  if (cursor) params.set("cursor", cursor);
+  return `${path}?${params}`;
+}
 
 export const merchantProfileQuery = () =>
   queryOptions({
@@ -79,13 +109,24 @@ export const merchantProfileQuery = () =>
 export const merchantPaymentsQuery = () =>
   infiniteQueryOptions({
     queryKey: merchantKeys.payments(),
-    queryFn: ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ limit: String(PAYMENTS_PAGE_SIZE) });
-      if (pageParam) params.set("cursor", pageParam);
-      return api<CursorPage<MerchantPayment>>(`/merchant/payments?${params}`, {
-        signal,
-      });
-    },
+    queryFn: ({ pageParam, signal }) =>
+      api<CursorPage<MerchantPayment>>(
+        pagePath("/merchant/payments", pageParam),
+        { signal },
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+
+/** Riwayat refund per halaman (keyset), terbaru lebih dulu, termasuk refund yang gagal. */
+export const merchantRefundsQuery = () =>
+  infiniteQueryOptions({
+    queryKey: merchantKeys.refunds(),
+    queryFn: ({ pageParam, signal }) =>
+      api<CursorPage<MerchantRefund>>(
+        pagePath("/merchant/refunds", pageParam),
+        { signal },
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
@@ -112,4 +153,18 @@ export function updateCallbackURL(
  */
 export function fetchWebhookSecret(): Promise<{ webhook_secret: string }> {
   return api<{ webhook_secret: string }>("/merchant/webhook-secret");
+}
+
+/** `POST /api/v1/merchant/api-key/rotate`. `api_key` hanya ada di jawaban ini. */
+export interface RotatedAPIKey {
+  api_key: string;
+  api_key_prefix: string;
+}
+
+/**
+ * Buat API key baru; key lama langsung ditolak Payment API. Tanpa Idempotency-Key dan tidak
+ * pernah di-retry otomatis: kiriman ulang akan merotasi sekali lagi dan mematikan key yang baru.
+ */
+export function rotateAPIKey(): Promise<RotatedAPIKey> {
+  return api<RotatedAPIKey>("/merchant/api-key/rotate", { method: "POST" });
 }

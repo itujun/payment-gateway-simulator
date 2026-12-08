@@ -1,5 +1,6 @@
 import { KeyRoundIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -7,21 +8,27 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { MerchantRegistration } from "@/lib/auth-api";
 
 /**
- * Layar setelah register merchant. Server hanya menyimpan hash API key, jadi nilai aslinya
- * tidak bisa ditampilkan lagi (yang bisa: rotasi key baru di dashboard). User wajib
- * menyatakan sudah menyimpan sebelum lanjut, dan menutup/me-reload tab selama layar ini
- * terbuka meminta konfirmasi browser.
+ * API key yang baru dibuat (register merchant, rotasi di dashboard T3.7c). Server hanya menyimpan
+ * hash-nya, jadi nilai asli tidak bisa ditampilkan lagi. User wajib menyatakan sudah menyimpan
+ * sebelum lanjut, dan menutup/me-reload tab selama layar ini terbuka meminta konfirmasi browser.
  */
 export function ApiKeyReveal({
-  registration,
-  continuing,
+  apiKey,
+  description,
+  note,
+  continueLabel,
+  continuing = false,
   onContinue,
 }: {
-  registration: MerchantRegistration;
-  continuing: boolean;
+  apiKey: string;
+  /** Isi kotak peringatan di atas key. */
+  description: ReactNode;
+  /** Keterangan kecil di bawah key (opsional). */
+  note?: ReactNode;
+  continueLabel: string;
+  continuing?: boolean;
   onContinue: () => void;
 }) {
   const [saved, setSaved] = useState(false);
@@ -45,11 +52,7 @@ export function ApiKeyReveal({
       <Alert>
         <KeyRoundIcon aria-hidden />
         <AlertTitle>Simpan API key sekarang</AlertTitle>
-        <AlertDescription>
-          API key untuk <strong>{registration.merchant.business_name}</strong>{" "}
-          hanya ditampilkan sekali. Pakai hanya di server (backend) kamu, jangan
-          di kode frontend atau aplikasi mobile.
-        </AlertDescription>
+        <AlertDescription>{description}</AlertDescription>
       </Alert>
 
       <Field>
@@ -58,19 +61,18 @@ export function ApiKeyReveal({
           <Input
             id={keyId}
             readOnly
-            value={registration.api_key}
+            value={apiKey}
             className="font-mono text-xs"
             onFocus={(e) => {
               e.currentTarget.select();
             }}
           />
-          <CopyButton value={registration.api_key} />
+          <CopyButton value={apiKey} />
         </div>
       </Field>
-      <p className="text-xs text-muted-foreground">
-        Webhook secret (untuk memeriksa header <code>PayWaySim-Signature</code>)
-        bisa dibuka kapan saja dari dashboard merchant.
-      </p>
+      {note !== undefined && (
+        <p className="text-xs text-muted-foreground">{note}</p>
+      )}
 
       <Field orientation="horizontal">
         <Checkbox
@@ -86,7 +88,7 @@ export function ApiKeyReveal({
       </Field>
 
       <Button size="lg" disabled={!saved || continuing} onClick={onContinue}>
-        {continuing ? "Memproses..." : "Lanjut ke dashboard"}
+        {continuing ? "Memproses..." : continueLabel}
       </Button>
     </FieldGroup>
   );
