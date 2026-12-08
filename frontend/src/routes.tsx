@@ -1,11 +1,22 @@
+import type { ComponentType } from "react";
 import { Navigate } from "react-router";
 import type { RouteObject } from "react-router";
 
-import { NotFoundPage, RouteErrorPage } from "@/components/status-screens";
+import {
+  LoadingScreen,
+  NotFoundPage,
+  RouteErrorPage,
+} from "@/components/status-screens";
 import { PublicOnly, RequireRole, SessionRestore } from "@/routes/guards";
-import { LoginPage } from "@/routes/login";
 import { PlaceholderPage } from "@/routes/placeholder";
-import { RegisterPage } from "@/routes/register";
+
+/**
+ * Halaman di-lazy-load: kodenya dipecah ke file JS sendiri dan baru diunduh saat halaman itu
+ * dibuka, jadi bundle awal tidak memuat halaman role lain atau library form (Zod, react-hook-form).
+ */
+function page(load: () => Promise<ComponentType>) {
+  return async () => ({ Component: await load() });
+}
 
 // Satu daftar route untuk browser (main.tsx) dan test (createMemoryRouter).
 export const routes: RouteObject[] = [
@@ -13,14 +24,24 @@ export const routes: RouteObject[] = [
     path: "/",
     element: <SessionRestore />,
     errorElement: <RouteErrorPage />,
+    // Tampil saat alamat pertama yang dibuka adalah halaman lazy yang kodenya belum terunduh.
+    hydrateFallbackElement: <LoadingScreen />,
     children: [
       // `/` → /login; PublicOnly yang mengalihkan user yang sudah login ke dashboard-nya.
       { index: true, element: <Navigate to="/login" replace /> },
       {
         element: <PublicOnly />,
         children: [
-          { path: "login", element: <LoginPage /> },
-          { path: "register", element: <RegisterPage /> },
+          {
+            path: "login",
+            lazy: page(() => import("@/routes/login").then((m) => m.LoginPage)),
+          },
+          {
+            path: "register",
+            lazy: page(() =>
+              import("@/routes/register").then((m) => m.RegisterPage),
+            ),
+          },
         ],
       },
       {
@@ -29,7 +50,19 @@ export const routes: RouteObject[] = [
         children: [
           {
             index: true,
-            element: <PlaceholderPage title="Dashboard User" task="T3.3" />,
+            lazy: page(() =>
+              import("@/routes/user/dashboard").then(
+                (m) => m.UserDashboardPage,
+              ),
+            ),
+          },
+          {
+            path: "topup",
+            element: <PlaceholderPage title="Top-up Saldo" task="T3.4" />,
+          },
+          {
+            path: "transfer",
+            element: <PlaceholderPage title="Transfer" task="T3.5" />,
           },
         ],
       },

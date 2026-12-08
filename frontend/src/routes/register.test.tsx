@@ -1,19 +1,12 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ErrorCode } from "@/lib/api-error";
 import type { MerchantRegistration } from "@/lib/auth-api";
 import { getSession } from "@/lib/session";
-import { routes } from "@/routes";
 import { apiErr, gate, json, setupFakeApi, tokenBody } from "@/test/fake-api";
+import { renderApp } from "@/test/render-app";
 
 const api = setupFakeApi();
 const REFRESH = "/api/v1/auth/refresh";
@@ -44,9 +37,7 @@ afterEach(() => {
 });
 
 function openAt(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<RouterProvider router={router} />);
-  return router;
+  return renderApp(path).router;
 }
 
 async function openRegister(path = "/register") {

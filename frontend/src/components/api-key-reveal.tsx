@@ -1,6 +1,7 @@
-import { CheckIcon, CopyIcon, KeyRoundIcon } from "lucide-react";
+import { KeyRoundIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
+import { CopyButton } from "@/components/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -88,47 +89,5 @@ export function ApiKeyReveal({
         {continuing ? "Memproses..." : "Lanjut ke dashboard"}
       </Button>
     </FieldGroup>
-  );
-}
-
-type CopyState = "idle" | "copied" | "failed";
-
-/**
- * Clipboard API hanya ada di konteks aman (HTTPS/localhost) dan bisa ditolak browser.
- * Gagal → minta salin manual; isi input sudah terpilih saat diklik.
- */
-function CopyButton({ value }: { value: string }) {
-  const [state, setState] = useState<CopyState>("idle");
-
-  async function copy() {
-    try {
-      // Tanpa konteks aman `navigator.clipboard` tidak ada, jadi baris ini melempar TypeError
-      // dan ikut ditangkap di bawah.
-      await navigator.clipboard.writeText(value);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-  }
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {state === "copied" ? (
-        <CheckIcon aria-hidden />
-      ) : (
-        <CopyIcon aria-hidden />
-      )}
-      {state === "copied"
-        ? "Tersalin"
-        : state === "failed"
-          ? "Salin manual"
-          : "Salin"}
-    </Button>
   );
 }

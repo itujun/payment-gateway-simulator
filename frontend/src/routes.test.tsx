@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ErrorCode } from "@/lib/api-error";
 import { getSession } from "@/lib/session";
 import type { Role } from "@/lib/session";
-import { routes } from "@/routes";
 import { apiErr, json, setupFakeApi, tokenBody } from "@/test/fake-api";
+import { renderApp } from "@/test/render-app";
 
 const api = setupFakeApi();
 const REFRESH = "/api/v1/auth/refresh";
@@ -24,13 +22,7 @@ afterEach(() => {
  * Dibungkus StrictMode seperti main.tsx: effect jalan dua kali, refresh tetap harus satu.
  */
 function openAt(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(
-    <StrictMode>
-      <RouterProvider router={router} />
-    </StrictMode>,
-  );
-  return router;
+  return renderApp(path, { strict: true }).router;
 }
 
 /** Cookie refresh sah milik akun dengan role ini. */

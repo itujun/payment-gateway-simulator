@@ -10,7 +10,11 @@ import type { Role, Session } from "@/lib/session";
 
 // Menu tiap role. Halaman baru (top-up, transfer, invoice, ...) ditambahkan di sini.
 const navItems: Record<Role, { to: string; label: string }[]> = {
-  user: [{ to: "/user", label: "Dashboard" }],
+  user: [
+    { to: "/user", label: "Dashboard" },
+    { to: "/user/topup", label: "Top-up" },
+    { to: "/user/transfer", label: "Transfer" },
+  ],
   merchant: [{ to: "/merchant", label: "Dashboard" }],
   admin: [{ to: "/admin", label: "Dashboard" }],
 };

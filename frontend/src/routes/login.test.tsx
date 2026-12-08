@@ -3,17 +3,15 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ErrorCode } from "@/lib/api-error";
 import { getSession } from "@/lib/session";
-import { routes } from "@/routes";
 import { apiErr, json, setupFakeApi, tokenBody } from "@/test/fake-api";
+import { renderApp } from "@/test/render-app";
 
 const api = setupFakeApi();
 const REFRESH = "/api/v1/auth/refresh";
@@ -30,8 +28,7 @@ afterEach(() => {
 });
 
 async function openLogin() {
-  const router = createMemoryRouter(routes, { initialEntries: ["/login"] });
-  render(<RouterProvider router={router} />);
+  const { router } = renderApp("/login");
   await screen.findByRole("heading", { name: "Masuk ke PayWaySim" });
   return router;
 }

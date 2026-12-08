@@ -22,6 +22,17 @@ function CenteredMessage({
   );
 }
 
+/** Kode halaman pertama (lazy) sedang diunduh, sebelum route mana pun bisa dirender. */
+export function LoadingScreen() {
+  return (
+    <CenteredMessage title="PayWaySim">
+      <p className="text-muted-foreground" role="status">
+        Memuat...
+      </p>
+    </CenteredMessage>
+  );
+}
+
 export function RestoringScreen() {
   return (
     <CenteredMessage title="PayWaySim">
