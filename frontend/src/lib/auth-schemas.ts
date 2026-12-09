@@ -14,16 +14,34 @@ export const MAX_BUSINESS_NAME_LEN = 100;
  */
 export const runeCount = (s: string) => [...s].length;
 
+const INVALID_EMAIL = "Format email tidak valid";
+
 /** Dinormalisasi seperti `domain.NormalizeEmail` (trim + huruf kecil) sebelum diperiksa. */
-const emailSchema = z
+const normalizedEmail = z
   .string()
   .trim()
   .toLowerCase()
-  .min(1, "Email wajib diisi")
-  // Backend menghitung byte (`len`), di sini unit UTF-16. Sama saja, karena z.email hanya
-  // menerima ASCII (1 karakter = 1 byte); email non-ASCII sudah ditolak sebagai format salah.
-  .max(MAX_EMAIL_LEN, "Email terlalu panjang")
-  .pipe(z.email("Format email tidak valid"));
+  .min(1, { error: "Email wajib diisi", abort: true })
+  // Backend menghitung byte (`len`), di sini unit UTF-16. Untuk register sama saja, karena z.email
+  // hanya menerima ASCII (1 karakter = 1 byte).
+  .max(MAX_EMAIL_LEN, { error: "Email terlalu panjang", abort: true });
+
+/**
+ * Email akun baru. z.email sedikit lebih ketat dari `net/mail` di backend: menolak domain tanpa
+ * titik (`admin@localhost`) dan beberapa karakter langka, yang hampir selalu salah ketik untuk
+ * pendaftaran lewat form. Sengaja dibiarkan lebih ketat; yang tidak boleh lebih ketat adalah login.
+ */
+const emailSchema = normalizedEmail.pipe(z.email(INVALID_EMAIL));
+
+/**
+ * Email login. Backend tidak memeriksa format saat login, hanya mencari akunnya, dan akun bisa
+ * dibuat di luar form ini (CLI admin menerima `admin@localhost`). Jadi di sini cukup "ada @ dengan
+ * isi di kedua sisi": menangkap salah ketik seperti `budi` tanpa pernah menolak email yang sah.
+ */
+const loginEmailSchema = normalizedEmail.refine(
+  (s) => /^.+@.+$/.test(s),
+  INVALID_EMAIL,
+);
 
 /** Password baru: 8–128 karakter, minimal satu huruf dan satu angka (`unicode.IsLetter`/`IsDigit`). */
 const newPasswordSchema = z
@@ -39,7 +57,7 @@ const newPasswordSchema = z
   );
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  email: loginEmailSchema,
   // Login tidak memeriksa aturan password baru: aturan bisa berubah tanpa mengunci akun lama
   // (sama dengan backend). Cukup wajib diisi.
   password: z.string().min(1, "Password wajib diisi"),

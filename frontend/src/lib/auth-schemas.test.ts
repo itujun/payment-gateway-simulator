@@ -58,6 +58,24 @@ describe("loginSchema", () => {
     expect(errorsOf(loginSchema, input)[field]).toBe(message);
   });
 
+  it.each(["admin@localhost", "admin@paywaysim", "a@x_y.id"])(
+    "email yang diterima backend (net/mail) tetap bisa login: %s",
+    (email) => {
+      expect(errorsOf(loginSchema, { email, password: "x" }).email).toBe(
+        undefined,
+      );
+    },
+  );
+
+  it.each(["@x.id", "budi@", "budi x"])(
+    "tanpa @ berisi di kedua sisi ditolak tanpa request: %j",
+    (email) => {
+      expect(errorsOf(loginSchema, { email, password: "x" }).email).toBe(
+        "Format email tidak valid",
+      );
+    },
+  );
+
   it("email maksimal 254 karakter: 254 diterima, 255 ditolak", () => {
     const local = "a".repeat(64);
     // 64 + "@" + 63 + "." + 63 + "." + 58 + ".id" = 254 karakter.
@@ -74,6 +92,13 @@ describe("loginSchema", () => {
 });
 
 describe("registerUserSchema", () => {
+  it("register sengaja lebih ketat dari login: domain tanpa titik ditolak", () => {
+    expect(
+      errorsOf(registerUserSchema, { ...goodUser, email: "admin@localhost" })
+        .email,
+    ).toBe("Format email tidak valid");
+  });
+
   it("menerima akun yang sah", () => {
     expect(errorsOf(registerUserSchema, goodUser)).toEqual({});
   });
