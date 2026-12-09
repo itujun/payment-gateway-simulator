@@ -122,7 +122,7 @@ printf '%s\n' "$ADMIN_PASSWORD" | docker compose exec -T api /admin -email admin
 unset ADMIN_PASSWORD
 ```
 
-Perintah ini hanya butuh `DATABASE_URL`. Setelah itu login lewat halaman login frontend (atau `POST /api/v1/auth/login`); access token-nya membawa role `admin`. Panel admin (`/admin`) menampilkan semua akun dengan filter role dan pencarian email, serta menonaktifkan atau mengaktifkan kembali akun user dan merchant (menonaktifkan juga mencabut semua sesinya); akun admin tidak bisa diubah dari panel.
+Perintah ini hanya butuh `DATABASE_URL`. Setelah itu login lewat halaman login frontend (atau `POST /api/v1/auth/login`); access token-nya membawa role `admin`. Panel admin (`/admin`) menampilkan semua akun dengan filter role dan pencarian email, serta menonaktifkan atau mengaktifkan kembali akun user dan merchant (menonaktifkan juga mencabut semua sesinya); akun admin tidak bisa diubah dari panel. **Transaksi** (`/admin/transactions`) menampilkan seluruh ledger, dengan filter jenis, pemilik (klik email, atau **Lihat transaksi** di sebuah akun), dan rentang tanggal WIB.
 
 ## Perintah Umum
 

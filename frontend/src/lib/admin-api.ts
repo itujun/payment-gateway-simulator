@@ -44,6 +44,8 @@ export const adminKeys = {
   accounts: () => [...adminKeys.all, "accounts"] as const,
   accountList: (filters: AccountFilters) =>
     [...adminKeys.accounts(), filters] as const,
+  transactions: (filters: AdminTransactionFilters) =>
+    [...adminKeys.all, "transactions", filters] as const,
 };
 
 function accountsPath(filters: AccountFilters, cursor?: string): string {
@@ -114,4 +116,73 @@ export function patchAccountPages(
       ),
     })),
   };
+}
+
+/** Semua jenis baris ledger: jenis wallet ditambah jenis milik merchant (`payment_in`, `refund_out`). */
+export type LedgerType =
+  | "topup"
+  | "topup_simulated"
+  | "transfer_in"
+  | "transfer_out"
+  | "payment_in"
+  | "payment_out"
+  | "refund_in"
+  | "refund_out";
+
+/** Satu baris `GET /api/v1/admin/transactions`. */
+export interface AdminTransaction {
+  id: string;
+  type: LedgerType;
+  direction: "credit" | "debit";
+  amount: Money;
+  balance_after: Money;
+  currency: "IDR";
+  reference_id: string;
+  /** Invoice yang dibayar atau di-refund; null untuk top-up dan transfer. */
+  payment_id: string | null;
+  /** `id` = ID wallet atau merchant (bukan ID akun), nilai yang sama dengan filter pemilik. */
+  owner: { kind: "wallet" | "merchant"; id: string; email: string };
+  created_at: string;
+}
+
+/** Pemilik baris ledger untuk filter: tepat satu wallet ATAU satu merchant (backend menolak keduanya). */
+export type LedgerOwner = { kind: "wallet" | "merchant"; id: string };
+
+export interface AdminTransactionFilters {
+  /** Kosong = semua jenis; beberapa jenis digabung "atau" oleh backend. */
+  types: LedgerType[];
+  owner: LedgerOwner | null;
+  /** RFC3339 dengan offset WIB; `from` ikut, `to` tidak ikut. */
+  from?: string;
+  to?: string;
+}
+
+function transactionsPath(
+  filters: AdminTransactionFilters,
+  cursor?: string,
+): string {
+  const params = new URLSearchParams({ limit: String(ADMIN_PAGE_SIZE) });
+  for (const type of filters.types) params.append("type", type);
+  if (filters.owner) params.set(`${filters.owner.kind}_id`, filters.owner.id);
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (cursor) params.set("cursor", cursor);
+  return `/admin/transactions?${params}`;
+}
+
+/** Ledger seluruh platform, terbaru lebih dulu, per halaman (cursor). Satu cache per filter. */
+export const adminTransactionsQuery = (filters: AdminTransactionFilters) =>
+  infiniteQueryOptions({
+    queryKey: adminKeys.transactions(filters),
+    queryFn: ({ pageParam, signal }) =>
+      api<CursorPage<AdminTransaction>>(transactionsPath(filters, pageParam), {
+        signal,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+
+/** Alamat daftar transaksi satu pemilik, dipakai tautan dari daftar akun. */
+export function ownerTransactionsPath(owner: LedgerOwner): string {
+  return `/admin/transactions?${owner.kind}_id=${encodeURIComponent(owner.id)}`;
 }

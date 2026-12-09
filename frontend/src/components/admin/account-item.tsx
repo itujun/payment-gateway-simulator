@@ -1,6 +1,9 @@
+import { Link } from "react-router";
+
 import { AccountStatusAction } from "@/components/admin/account-status-action";
 import { Badge } from "@/components/ui/badge";
-import type { AdminAccount } from "@/lib/admin-api";
+import { ownerTransactionsPath } from "@/lib/admin-api";
+import type { AdminAccount, LedgerOwner } from "@/lib/admin-api";
 import { formatDateTime } from "@/lib/datetime";
 import { formatIDR } from "@/lib/money";
 import type { Role } from "@/lib/session";
@@ -37,7 +40,15 @@ function Holding({ account }: { account: AdminAccount }) {
   return null;
 }
 
+/** Pemilik ledger akun ini: wallet untuk user, merchant untuk merchant, tidak ada untuk admin. */
+function ledgerOwner(account: AdminAccount): LedgerOwner | null {
+  if (account.wallet) return { kind: "wallet", id: account.wallet.id };
+  if (account.merchant) return { kind: "merchant", id: account.merchant.id };
+  return null;
+}
+
 export function AccountItem({ account }: { account: AdminAccount }) {
+  const owner = ledgerOwner(account);
   return (
     <li
       aria-label={`Akun ${account.email}`}
@@ -67,6 +78,14 @@ export function AccountItem({ account }: { account: AdminAccount }) {
             {formatDateTime(account.created_at)}
           </time>
         </p>
+        {owner && (
+          <Link
+            to={ownerTransactionsPath(owner)}
+            className="text-xs font-medium underline-offset-4 hover:underline"
+          >
+            Lihat transaksi
+          </Link>
+        )}
       </div>
       <AccountStatusAction account={account} />
     </li>

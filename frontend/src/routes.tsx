@@ -125,6 +125,14 @@ export const routes: RouteObject[] = [
               ),
             ),
           },
+          {
+            path: "transactions",
+            lazy: page(() =>
+              import("@/routes/admin/transactions").then(
+                (m) => m.AdminTransactionsPage,
+              ),
+            ),
+          },
         ],
       },
       { path: "*", element: <NotFoundPage /> },
