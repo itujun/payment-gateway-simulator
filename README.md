@@ -139,6 +139,8 @@ Backend (from `backend/`):
 | `make migrate-version` | Show the current schema version |
 | `make migrate-create name=create_xxx` | Create a new migration pair |
 
+Load and concurrency test: `go test -race -tags=integration -count=1 -run TestLoad_ -v ./internal/handler/http/` sends up to 158 money requests at once (transfers, refunds, a rate-limited burst) through the full router with the real rate limiter, idempotency, PostgreSQL, and Redis, then proves no money was created or lost. Method, results, and mutation checks: [docs/load-test.md](docs/load-test.md) (in Indonesian).
+
 Frontend (from `frontend/`):
 
 | Command | Purpose |

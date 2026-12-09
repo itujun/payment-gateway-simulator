@@ -13,6 +13,7 @@ import (
 
 	"github.com/itujun/payment-gateway-simulator/backend/internal/credential"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/idempotency"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/password"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/repository/postgres"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/testdb"
@@ -176,14 +177,16 @@ func TestAuthFlow_Merchant(t *testing.T) {
 
 // authFlow merakit lapisan yang sama dengan main.go (auth, wallet, payment, refund, dan store
 // idempotency) di atas PostgreSQL testdb dan Redis testredis. Hanya rate limiter yang diganti
-// allowAll: jatah per IP akan habis di tengah alur. Key Redis tiap test tidak bertabrakan karena
-// berisi user ID yang acak.
+// allowAll: jatah per IP akan habis di tengah alur (test beban memasang limiter asli lewat
+// withRateLimiter). Key Redis tiap test tidak bertabrakan karena berisi user ID yang acak.
 type authFlow struct {
 	t      *testing.T
 	router http.Handler
 	pool   *pgxpool.Pool
 	// gateway menggantikan Midtrans: satu-satunya bagian luar yang tidak dijalankan asli.
 	gateway *flowGateway
+	// deps adalah rakitan router ini, dipakai ulang withRateLimiter.
+	deps Dependencies
 }
 
 func newAuthFlow(t *testing.T) authFlow {
@@ -206,7 +209,7 @@ func newAuthFlow(t *testing.T) authFlow {
 	wallets := postgres.NewWalletRepository(pool)
 	merchants := postgres.NewMerchantRepository(pool)
 	gateway := &flowGateway{}
-	router, err := NewRouter(zap.NewNop(), Dependencies{
+	deps := Dependencies{
 		Auth:     service,
 		Wallet:   wallet.NewService(wallets),
 		Merchant: merchant.NewService(merchants, issuer, merchant.Config{Callback: callbackurl.Policy{RequireHTTPS: true}}),
@@ -223,11 +226,26 @@ func newAuthFlow(t *testing.T) authFlow {
 		Idempotency:  idempotency.NewStore(testredis.Client(t)),
 		// Sama dengan .env.example dan compose dev, supaya alur top-up simulasi bisa diuji.
 		EnableSimulatedTopup: true,
-	})
+	}
+	router, err := NewRouter(zap.NewNop(), deps)
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
-	return authFlow{t: t, router: router, pool: pool, gateway: gateway}
+	return authFlow{t: t, router: router, pool: pool, gateway: gateway, deps: deps}
+}
+
+// withRateLimiter merakit router kedua di atas PostgreSQL dan Redis yang sama, hanya dengan
+// limiter lain. Data disiapkan lewat router allowAll, lalu beban dikirim lewat router ini.
+func (f authFlow) withRateLimiter(limiter middleware.Limiter) authFlow {
+	f.t.Helper()
+	deps := f.deps
+	deps.RateLimiter = limiter
+	router, err := NewRouter(zap.NewNop(), deps)
+	if err != nil {
+		f.t.Fatalf("NewRouter: %v", err)
+	}
+	f.router, f.deps = router, deps
+	return f
 }
 
 // flowIssuer adalah mesin kredensial test alur dengan kunci tetap: dipakai register (newAuthFlow),

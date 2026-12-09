@@ -139,6 +139,8 @@ Backend (dari `backend/`):
 | `make migrate-version` | Tampilkan versi skema saat ini |
 | `make migrate-create name=create_xxx` | Buat pasangan file migration baru |
 
+Load dan concurrency test: `go test -race -tags=integration -count=1 -run TestLoad_ -v ./internal/handler/http/` mengirim sampai 158 request uang sekaligus (transfer, refund, dan burst yang kena rate limit) lewat router lengkap dengan rate limiter, idempotency, PostgreSQL, dan Redis asli, lalu membuktikan tidak ada uang yang tercipta atau hilang. Metode, hasil, dan uji mutasi: [docs/load-test.md](docs/load-test.md).
+
 Frontend (dari `frontend/`):
 
 | Perintah | Fungsi |
