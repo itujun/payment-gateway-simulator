@@ -22,6 +22,7 @@ const navItems: Record<Role, { to: string; label: string }[]> = {
   admin: [
     { to: "/admin", label: "Akun" },
     { to: "/admin/transactions", label: "Transaksi" },
+    { to: "/admin/webhooks", label: "Webhook" },
   ],
 };
 

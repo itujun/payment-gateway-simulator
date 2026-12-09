@@ -26,6 +26,21 @@ export type WebhookEventType =
   "payment.succeeded" | "refund.succeeded" | "refund.failed";
 export type WebhookStatus = "pending" | "retrying" | "delivered" | "failed";
 
+/** Nama jenis event webhook, dipakai dashboard merchant dan panel admin. */
+export const webhookEventLabel: Record<WebhookEventType, string> = {
+  "payment.succeeded": "pembayaran",
+  "refund.succeeded": "refund",
+  "refund.failed": "refund gagal",
+};
+
+/** Nama status pengiriman webhook, dipakai dashboard merchant dan panel admin. */
+export const webhookStatusLabel: Record<WebhookStatus, string> = {
+  pending: "antre",
+  retrying: "dicoba ulang",
+  delivered: "terkirim",
+  failed: "gagal",
+};
+
 /** Keadaan pengiriman event webhook TERBARU sebuah invoice ke server merchant. */
 export interface WebhookSummary {
   event_type: WebhookEventType;

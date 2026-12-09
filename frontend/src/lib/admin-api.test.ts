@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { patchAccountPages } from "@/lib/admin-api";
+import { patchAccountPages, patchPages } from "@/lib/admin-api";
 import type { AdminAccount } from "@/lib/admin-api";
 
 function account(id: string, isActive = true): AdminAccount {
@@ -52,5 +52,21 @@ describe("patchAccountPages", () => {
 
   it("cache yang belum ada dibiarkan kosong", () => {
     expect(patchAccountPages(undefined, status)).toBeUndefined();
+  });
+});
+
+describe("patchPages", () => {
+  it("menempel sebagian field ke baris dengan id itu saja", () => {
+    const data = {
+      pages: [{ data: [account("a"), account("b")], next_cursor: null }],
+      pageParams: [undefined],
+    };
+
+    const next = patchPages(data, "a", { email: "baru@example.com" });
+
+    expect(next?.pages[0].data[0].email).toBe("baru@example.com");
+    expect(next?.pages[0].data[0].role).toBe("user");
+    expect(next?.pages[0].data[1]).toBe(data.pages[0].data[1]);
+    expect(data.pages[0].data[0].email).toBe("a@example.com");
   });
 });

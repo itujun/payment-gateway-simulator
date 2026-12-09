@@ -3,6 +3,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 
 import { api } from "@/lib/api-client";
 import type { CursorPage } from "@/lib/api-client";
+import type { WebhookEventType, WebhookStatus } from "@/lib/merchant-api";
 import type { Money } from "@/lib/money";
 import type { Role } from "@/lib/session";
 
@@ -46,6 +47,9 @@ export const adminKeys = {
     [...adminKeys.accounts(), filters] as const,
   transactions: (filters: AdminTransactionFilters) =>
     [...adminKeys.all, "transactions", filters] as const,
+  webhooks: () => [...adminKeys.all, "webhooks"] as const,
+  webhookList: (filters: WebhookFilters) =>
+    [...adminKeys.webhooks(), filters] as const,
 };
 
 function accountsPath(filters: AccountFilters, cursor?: string): string {
@@ -93,29 +97,36 @@ export function setAccountStatus(
 }
 
 /**
- * Menimpa satu akun di semua halaman yang sudah dimuat (semua kombinasi filter), tanpa request
- * baru. Objek lama tidak diubah: halaman dan baris yang berubah disalin, sisanya dipakai ulang.
+ * Menimpa satu baris (dicari lewat `id`) di semua halaman infinite query yang sudah dimuat, tanpa
+ * request baru. Objek lama tidak diubah: halaman dan baris yang berubah disalin, sisanya dipakai
+ * ulang, jadi hanya baris itu yang dirender ulang.
  */
-export function patchAccountPages(
-  data: InfiniteData<CursorPage<AdminAccount>> | undefined,
-  status: AccountStatus,
-): InfiniteData<CursorPage<AdminAccount>> | undefined {
+export function patchPages<T extends { id: string }>(
+  data: InfiniteData<CursorPage<T>> | undefined,
+  id: string,
+  patch: Partial<T>,
+): InfiniteData<CursorPage<T>> | undefined {
   if (!data) return data;
   return {
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
-      data: page.data.map((account) =>
-        account.id === status.id
-          ? {
-              ...account,
-              is_active: status.is_active,
-              updated_at: status.updated_at,
-            }
-          : account,
+      data: page.data.map((row) =>
+        row.id === id ? { ...row, ...patch } : row,
       ),
     })),
   };
+}
+
+/** Status akun baru dari `PATCH .../status` ditempel ke daftar akun yang sudah dimuat. */
+export function patchAccountPages(
+  data: InfiniteData<CursorPage<AdminAccount>> | undefined,
+  status: AccountStatus,
+): InfiniteData<CursorPage<AdminAccount>> | undefined {
+  return patchPages(data, status.id, {
+    is_active: status.is_active,
+    updated_at: status.updated_at,
+  });
 }
 
 /** Semua jenis baris ledger: jenis wallet ditambah jenis milik merchant (`payment_in`, `refund_out`). */
@@ -185,4 +196,64 @@ export const adminTransactionsQuery = (filters: AdminTransactionFilters) =>
 /** Alamat daftar transaksi satu pemilik, dipakai tautan dari daftar akun. */
 export function ownerTransactionsPath(owner: LedgerOwner): string {
   return `/admin/transactions?${owner.kind}_id=${encodeURIComponent(owner.id)}`;
+}
+
+/** Satu event `GET /api/v1/admin/webhooks`: keadaan pengiriman, tanpa isi payload. */
+export interface AdminWebhook {
+  id: string;
+  merchant_id: string;
+  merchant_name: string;
+  /** Invoice yang memicu event ini. */
+  payment_id: string;
+  event_type: WebhookEventType;
+  target_url: string;
+  status: WebhookStatus;
+  /** Jumlah percobaan kirim sejauh ini; 0 = belum pernah dicoba. */
+  attempt_count: number;
+  /** Jadwal percobaan berikutnya; null setelah delivered atau failed. */
+  next_retry_at: string | null;
+  last_attempted_at: string | null;
+  /** Status HTTP dari merchant di percobaan terakhir; null bila merchant tidak menjawab. */
+  response_status_code: number | null;
+  last_error: string | null;
+  delivered_at: string | null;
+  created_at: string;
+}
+
+export interface WebhookFilters {
+  status: WebhookStatus | "";
+  /** ID merchant (bukan ID akun); kosong = semua merchant. */
+  merchantId: string;
+}
+
+function webhooksPath(filters: WebhookFilters, cursor?: string): string {
+  const params = new URLSearchParams({ limit: String(ADMIN_PAGE_SIZE) });
+  if (filters.status) params.set("status", filters.status);
+  if (filters.merchantId) params.set("merchant_id", filters.merchantId);
+  if (cursor) params.set("cursor", cursor);
+  return `/admin/webhooks?${params}`;
+}
+
+/** Event webhook seluruh merchant, terbaru lebih dulu, per halaman (cursor). Satu cache per filter. */
+export const adminWebhooksQuery = (filters: WebhookFilters) =>
+  infiniteQueryOptions({
+    queryKey: adminKeys.webhookList(filters),
+    queryFn: ({ pageParam, signal }) =>
+      api<CursorPage<AdminWebhook>>(webhooksPath(filters, pageParam), {
+        signal,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+
+/**
+ * `POST /api/v1/admin/webhooks/{id}/retry`: event `failed` dijadwalkan ulang sekarang (status jadi
+ * `retrying`). Pengirimannya dikerjakan worker setelah jawaban ini, jadi hasilnya baru terlihat
+ * saat daftar dibaca ulang. Tanpa Idempotency-Key: kirim ulang kedua untuk event yang sama ditolak
+ * `409 WEBHOOK_NOT_RETRYABLE` karena statusnya sudah bukan `failed`.
+ */
+export function retryWebhook(id: string): Promise<AdminWebhook> {
+  return api<AdminWebhook>(`/admin/webhooks/${encodeURIComponent(id)}/retry`, {
+    method: "POST",
+  });
 }

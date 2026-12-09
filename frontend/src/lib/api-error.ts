@@ -34,6 +34,8 @@ export const ErrorCode = {
   // Panel admin (handler/http setAccountStatus).
   UserNotFound: "USER_NOT_FOUND",
   AdminAccountProtected: "ADMIN_ACCOUNT_PROTECTED",
+  WebhookNotFound: "WEBHOOK_NOT_FOUND",
+  WebhookNotRetryable: "WEBHOOK_NOT_RETRYABLE",
   // Idempotency-Key (middleware.Idempotency).
   IdempotencyInProgress: "IDEMPOTENCY_IN_PROGRESS",
   IdempotencyKeyReused: "IDEMPOTENCY_KEY_REUSED",

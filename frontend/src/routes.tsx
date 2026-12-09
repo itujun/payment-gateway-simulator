@@ -133,6 +133,14 @@ export const routes: RouteObject[] = [
               ),
             ),
           },
+          {
+            path: "webhooks",
+            lazy: page(() =>
+              import("@/routes/admin/webhooks").then(
+                (m) => m.AdminWebhooksPage,
+              ),
+            ),
+          },
         ],
       },
       { path: "*", element: <NotFoundPage /> },

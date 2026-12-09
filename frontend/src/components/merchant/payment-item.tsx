@@ -2,10 +2,10 @@ import { CopyButton } from "@/components/copy-button";
 import { RefundAction } from "@/components/merchant/refund-action";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/datetime";
+import { webhookEventLabel, webhookStatusLabel } from "@/lib/merchant-api";
 import type {
   MerchantPayment,
   PaymentStatus,
-  WebhookEventType,
   WebhookStatus,
   WebhookSummary,
 } from "@/lib/merchant-api";
@@ -26,32 +26,21 @@ const statusView: Record<PaymentStatus, { label: string; tone: string }> = {
   },
 };
 
-const eventLabel: Record<WebhookEventType, string> = {
-  "payment.succeeded": "pembayaran",
-  "refund.succeeded": "refund",
-  "refund.failed": "refund gagal",
-};
-
-const webhookView: Record<WebhookStatus, { label: string; tone: string }> = {
-  pending: { label: "antre", tone: "text-muted-foreground" },
-  retrying: {
-    label: "dicoba ulang",
-    tone: "text-amber-700 dark:text-amber-400",
-  },
-  delivered: {
-    label: "terkirim",
-    tone: "text-emerald-700 dark:text-emerald-400",
-  },
-  failed: { label: "gagal", tone: "text-destructive" },
+const webhookTone: Record<WebhookStatus, string> = {
+  pending: "text-muted-foreground",
+  retrying: "text-amber-700 dark:text-amber-400",
+  delivered: "text-emerald-700 dark:text-emerald-400",
+  failed: "text-destructive",
 };
 
 /** Satu kalimat keadaan webhook terbaru, mis. "Webhook pembayaran: dicoba ulang (3×)". */
 function WebhookLine({ webhook }: { webhook: WebhookSummary }) {
-  const view = webhookView[webhook.status];
   return (
     <p className="text-xs text-muted-foreground">
-      Webhook {eventLabel[webhook.event_type]}:{" "}
-      <span className={cn("font-medium", view.tone)}>{view.label}</span>
+      Webhook {webhookEventLabel[webhook.event_type]}:{" "}
+      <span className={cn("font-medium", webhookTone[webhook.status])}>
+        {webhookStatusLabel[webhook.status]}
+      </span>
       {webhook.attempt_count > 0 && ` (${webhook.attempt_count}× dicoba)`}
     </p>
   );

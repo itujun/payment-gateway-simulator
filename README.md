@@ -122,7 +122,7 @@ printf '%s\n' "$ADMIN_PASSWORD" | docker compose exec -T api /admin -email admin
 unset ADMIN_PASSWORD
 ```
 
-The command needs only `DATABASE_URL`. Then log in on the frontend login page (or through `POST /api/v1/auth/login`); the access token carries the `admin` role. The admin panel (`/admin`) lists every account with a role filter and email search, and deactivates or reactivates user and merchant accounts (deactivating also revokes all their sessions); admin accounts cannot be changed from the panel. **Transactions** (`/admin/transactions`) shows the whole ledger, filtered by type, owner (click an email, or **View transactions** on an account), and WIB date range.
+The command needs only `DATABASE_URL`. Then log in on the frontend login page (or through `POST /api/v1/auth/login`); the access token carries the `admin` role. The admin panel (`/admin`) lists every account with a role filter and email search, and deactivates or reactivates user and merchant accounts (deactivating also revokes all their sessions); admin accounts cannot be changed from the panel. **Transactions** (`/admin/transactions`) shows the whole ledger, filtered by type, owner (click an email, or **View transactions** on an account), and WIB date range. **Webhooks** (`/admin/webhooks`) is the delivery log for every merchant (status, attempts, last HTTP status and error), filtered by status or merchant, with a **Resend** button for events that failed after all retries.
 
 ## Common Commands
 
