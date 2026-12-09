@@ -85,6 +85,8 @@ func run(cfg *config.Config, appLogger *zap.Logger) error {
 	}
 	defer pool.Close()
 
+	// Sebelum client dibuat, supaya log go-redis sejak koneksi pertama sudah lewat zap.
+	redis.SetLogger(appLogger)
 	redisClient, err := redis.NewClient(connectCtx, cfg.RedisURL)
 	if err != nil {
 		return err

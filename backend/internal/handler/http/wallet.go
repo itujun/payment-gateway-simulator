@@ -12,7 +12,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
-	"go.uber.org/zap"
 )
 
 // WalletService adalah method usecase wallet yang dipakai handler.
@@ -83,7 +82,7 @@ func (h *walletHandler) get(c *gin.Context) {
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 		return
 	case err != nil:
-		logger.FromContext(ctx).Error("get wallet failed", zap.Error(err))
+		logFailure(c, "get wallet failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}
@@ -215,7 +214,7 @@ func writeTransferError(c *gin.Context, err error) {
 		// Sama dengan GET /wallet: setiap user punya wallet, jadi akunnya sudah tidak ada.
 		writeError(c, http.StatusUnauthorized, codeUnauthorized, messageSessionInvalid)
 	default:
-		logger.FromContext(c.Request.Context()).Error("transfer failed", zap.Error(err))
+		logFailure(c, "transfer failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

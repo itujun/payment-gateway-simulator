@@ -12,7 +12,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/merchant"
-	"go.uber.org/zap"
 )
 
 // MerchantService adalah method usecase dashboard merchant yang dipakai handler.
@@ -248,7 +247,7 @@ func writeMerchantAccountError(c *gin.Context, err error, logMessage string) {
 	case errors.Is(err, domain.ErrUserInactive):
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 	default:
-		logger.FromContext(c.Request.Context()).Error(logMessage, zap.Error(err))
+		logFailure(c, logMessage, err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

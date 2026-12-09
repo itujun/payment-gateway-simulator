@@ -11,7 +11,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/wallet"
-	"go.uber.org/zap"
 )
 
 // Arah pergerakan saldo di riwayat. Dihitung dari jenis (domain.TransactionType.IsCredit), supaya
@@ -140,7 +139,7 @@ func writeHistoryError(c *gin.Context, err error) {
 		// Sama dengan GET /wallet: setiap user punya wallet, jadi akunnya sudah tidak ada.
 		writeError(c, http.StatusUnauthorized, codeUnauthorized, messageSessionInvalid)
 	default:
-		logger.FromContext(c.Request.Context()).Error("list transactions failed", zap.Error(err))
+		logFailure(c, "list transactions failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

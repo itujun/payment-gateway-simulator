@@ -9,7 +9,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
-	"go.uber.org/zap"
 )
 
 // me menangani GET /api/v1/me: profil akun pemilik access token, dibaca langsung dari database.
@@ -47,7 +46,7 @@ func (h *authHandler) me(c *gin.Context) {
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 		return
 	case err != nil:
-		logger.FromContext(ctx).Error("get current user failed", zap.Error(err))
+		logFailure(c, "get current user failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}

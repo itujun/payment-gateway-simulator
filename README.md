@@ -124,6 +124,10 @@ unset ADMIN_PASSWORD
 
 The command needs only `DATABASE_URL`. Then log in on the frontend login page (or through `POST /api/v1/auth/login`); the access token carries the `admin` role. The admin panel (`/admin`) lists every account with a role filter and email search, and deactivates or reactivates user and merchant accounts (deactivating also revokes all their sessions); admin accounts cannot be changed from the panel. **Transactions** (`/admin/transactions`) shows the whole ledger, filtered by type, owner (click an email, or **View transactions** on an account), and WIB date range. **Webhooks** (`/admin/webhooks`) is the delivery log for every merchant (status, attempts, last HTTP status and error), filtered by status or merchant, with a **Resend** button for events that failed after all retries.
 
+## Logs
+
+The API writes one structured log line per request (zap; JSON when `APP_ENV=production`, readable text in development) with `request_id` (also returned in the `X-Request-ID` header), `method`, `route` (the route pattern, such as `/api/v1/payments/:id`), `path` (never the query string), `status`, `latency`, `client_ip`, and, after login, `user_id` (plus `merchant_id` for API key calls). Every other log line of that request carries the same `request_id`, and `user_id` once the login has been checked. Level follows the outcome: `info` for 2xx/3xx, `warn` for 4xx, `error` for 5xx. A request the client abandoned (closed tab, dropped connection) is logged as `info` with `client_canceled: true`, so `error` lines are only real server problems. Redis client warnings go through the same logger (`component: go-redis`). In production, filter with `jq`, for example `docker compose logs --no-log-prefix api | jq 'select(.level=="error")'` or `jq 'select(.user_id=="<id>")'`.
+
 ## Common Commands
 
 Backend (from `backend/`):

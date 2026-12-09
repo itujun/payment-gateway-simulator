@@ -13,7 +13,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/callbackurl"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
-	"go.uber.org/zap"
 )
 
 // PaymentService adalah method usecase payment request yang dipakai handler.
@@ -209,7 +208,7 @@ func writeCreatePaymentError(c *gin.Context, err error) {
 		// sama dengan /me untuk akun yang hilang, kredensial ini tidak berguna lagi.
 		writeError(c, http.StatusUnauthorized, codeUnauthorized, "Akun merchant tidak ditemukan")
 	default:
-		logger.FromContext(c.Request.Context()).Error("create payment request failed", zap.Error(err))
+		logFailure(c, "create payment request failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

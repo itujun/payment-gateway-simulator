@@ -184,7 +184,7 @@ func (h *topupHandler) get(c *gin.Context) {
 		writeError(c, http.StatusNotFound, codeTopupNotFound, "Top-up tidak ditemukan")
 		return
 	case err != nil:
-		logger.FromContext(ctx).Error("get topup failed", zap.Error(err))
+		logFailure(c, "get topup failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}
@@ -212,7 +212,7 @@ func writeTopupError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadGateway, codePaymentGateway,
 			"Layanan pembayaran sedang bermasalah, silakan coba lagi beberapa saat lagi")
 	default:
-		logger.FromContext(c.Request.Context()).Error("create topup failed", zap.Error(err))
+		logFailure(c, "create topup failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

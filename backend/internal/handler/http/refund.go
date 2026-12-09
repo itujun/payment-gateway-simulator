@@ -12,7 +12,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/refund"
-	"go.uber.org/zap"
 )
 
 // RefundService adalah method usecase refund yang dipakai handler.
@@ -278,7 +277,7 @@ func writeRefundError(c *gin.Context, err error) {
 		// Sama dengan create payment: kredensial lolos, tetapi profil merchant-nya tidak ada lagi.
 		writeError(c, http.StatusUnauthorized, codeUnauthorized, "Akun merchant tidak ditemukan")
 	default:
-		logger.FromContext(c.Request.Context()).Error("create refund failed", zap.Error(err))
+		logFailure(c, "create refund failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

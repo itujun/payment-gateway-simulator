@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -76,6 +77,64 @@ func TestRequestLogger_Fields(t *testing.T) {
 	}
 	if fields["status"] != int64(http.StatusOK) {
 		t.Errorf("status = %v, want %d", fields["status"], http.StatusOK)
+	}
+	if _, ok := fields["client_canceled"]; ok {
+		t.Error("client_canceled is logged for a request the client did not cancel")
+	}
+}
+
+// Baris request membawa pola route dan identitas yang ditambahkan middleware setelahnya (Auth,
+// APIKey), supaya log bisa disaring per endpoint dan per user.
+func TestRequestLogger_RouteAndIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	core, logs := observer.New(zapcore.DebugLevel)
+	router := gin.New()
+	router.Use(RequestID(), RequestLogger(zap.New(core)))
+	// Meniru Auth: logger di context diganti logger yang membawa user_id.
+	router.GET("/payments/:id", func(c *gin.Context) {
+		ctx := c.Request.Context()
+		c.Request = c.Request.WithContext(logger.WithContext(ctx, logger.FromContext(ctx).With(zap.String("user_id", "user-1"))))
+		c.Status(http.StatusOK)
+	})
+
+	serveItems(router, "/payments/abc")
+	serveItems(router, "/missing")
+
+	entries := logs.FilterMessage("request completed").All()
+	if len(entries) != 2 {
+		t.Fatalf("got %d request lines, want 2", len(entries))
+	}
+	found := entries[0].ContextMap()
+	if found["route"] != "/payments/:id" || found["path"] != "/payments/abc" || found["user_id"] != "user-1" ||
+		found["request_id"] != testRequestID {
+		t.Errorf("fields = %v, want route /payments/:id, path /payments/abc, user_id user-1, request_id %s",
+			found, testRequestID)
+	}
+	missing := entries[1].ContextMap()
+	if missing["route"] != "" || missing["status"] != int64(http.StatusNotFound) {
+		t.Errorf("unmatched request: route = %q, status = %v, want empty route and 404", missing["route"], missing["status"])
+	}
+	if _, ok := missing["user_id"]; ok {
+		t.Error("user_id leaked from the previous request")
+	}
+}
+
+// Client yang menutup koneksi membatalkan context request; jawaban 500 yang menyusul bukan
+// kerusakan server, jadi tidak boleh tercatat error.
+func TestRequestLogger_ClientCanceled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router, logs := newLoggedRouter(func(c *gin.Context) { c.Status(http.StatusInternalServerError) })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/items", nil))
+
+	entries := logs.All()
+	if len(entries) != 1 {
+		t.Fatalf("got %d log lines, want 1", len(entries))
+	}
+	if entries[0].Level != zapcore.InfoLevel || entries[0].ContextMap()["client_canceled"] != true {
+		t.Errorf("level = %v, fields = %v, want info with client_canceled true", entries[0].Level, entries[0].ContextMap())
 	}
 }
 

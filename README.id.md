@@ -124,6 +124,10 @@ unset ADMIN_PASSWORD
 
 Perintah ini hanya butuh `DATABASE_URL`. Setelah itu login lewat halaman login frontend (atau `POST /api/v1/auth/login`); access token-nya membawa role `admin`. Panel admin (`/admin`) menampilkan semua akun dengan filter role dan pencarian email, serta menonaktifkan atau mengaktifkan kembali akun user dan merchant (menonaktifkan juga mencabut semua sesinya); akun admin tidak bisa diubah dari panel. **Transaksi** (`/admin/transactions`) menampilkan seluruh ledger, dengan filter jenis, pemilik (klik email, atau **Lihat transaksi** di sebuah akun), dan rentang tanggal WIB. **Webhook** (`/admin/webhooks`) adalah log pengiriman ke semua merchant (status, jumlah percobaan, status HTTP dan error terakhir), dengan filter status atau merchant, serta tombol **Kirim ulang** untuk event yang gagal setelah semua percobaan.
 
+## Log
+
+API menulis satu baris log terstruktur per request (zap; JSON bila `APP_ENV=production`, teks mudah dibaca di development) berisi `request_id` (juga dikembalikan di header `X-Request-ID`), `method`, `route` (pola route, mis. `/api/v1/payments/:id`), `path` (tanpa query string), `status`, `latency`, `client_ip`, dan setelah login `user_id` (ditambah `merchant_id` untuk panggilan API key). Semua baris log lain dari request itu membawa `request_id` yang sama, dan `user_id` setelah login diperiksa. Level mengikuti hasil: `info` untuk 2xx/3xx, `warn` untuk 4xx, `error` untuk 5xx. Request yang ditinggal client (tab ditutup, koneksi putus) dicatat `info` dengan `client_canceled: true`, jadi baris `error` hanya berisi masalah server sungguhan. Peringatan client Redis lewat logger yang sama (`component: go-redis`). Di production, saring dengan `jq`, mis. `docker compose logs --no-log-prefix api | jq 'select(.level=="error")'` atau `jq 'select(.user_id=="<id>")'`.
+
 ## Perintah Umum
 
 Backend (dari `backend/`):

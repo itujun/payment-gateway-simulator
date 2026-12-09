@@ -1,8 +1,13 @@
 package httphandler
 
 import (
+	"context"
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/apierror"
+	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
+	"go.uber.org/zap"
 )
 
 // Kode error handler. Kode yang juga ditulis middleware ada di package apierror.
@@ -68,4 +73,19 @@ const messageSessionExpired = "Sesi tidak valid atau sudah berakhir, silakan log
 // Formatnya ada di package apierror supaya middleware memakai format yang sama.
 func writeError(c *gin.Context, status int, code, message string) {
 	apierror.Abort(c, status, code, message)
+}
+
+// logFailure mencatat error yang tidak dikenali handler (jawaban 500). Client yang pergi di tengah
+// request (menutup tab, koneksi putus) membatalkan context request, sehingga query ikut gagal
+// dengan context.Canceled. Itu bukan kerusakan server, jadi cukup info dengan client_canceled,
+// supaya log error hanya berisi masalah yang perlu diperiksa. Keduanya dicek: error canceled dari
+// context lain (mis. shutdown worker) tetap error.
+func logFailure(c *gin.Context, message string, err error) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx)
+	if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		log.Info(message, zap.Error(err), zap.Bool("client_canceled", true))
+		return
+	}
+	log.Error(message, zap.Error(err))
 }

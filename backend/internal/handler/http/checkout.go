@@ -11,7 +11,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/middleware"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/payment"
-	"go.uber.org/zap"
 )
 
 // checkoutPaymentResponse adalah invoice untuk halaman bayar. Tanpa callback_url dan merchant_id:
@@ -68,7 +67,7 @@ func (h *paymentHandler) getCheckout(c *gin.Context) {
 		writeError(c, http.StatusNotFound, codePaymentNotFound, messagePaymentNotFound)
 		return
 	case err != nil:
-		logger.FromContext(ctx).Error("get checkout failed", zap.Error(err))
+		logFailure(c, "get checkout failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}
@@ -205,7 +204,7 @@ func writeCheckoutError(c *gin.Context, err error) {
 		// Sama dengan GET /wallet: setiap user punya wallet, jadi akunnya sudah tidak ada.
 		writeError(c, http.StatusUnauthorized, codeUnauthorized, messageSessionInvalid)
 	default:
-		logger.FromContext(c.Request.Context()).Error("checkout failed", zap.Error(err))
+		logFailure(c, "checkout failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

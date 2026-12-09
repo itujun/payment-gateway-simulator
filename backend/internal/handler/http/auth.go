@@ -12,7 +12,6 @@ import (
 	"github.com/itujun/payment-gateway-simulator/backend/internal/logger"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/token"
 	"github.com/itujun/payment-gateway-simulator/backend/internal/usecase/auth"
-	"go.uber.org/zap"
 )
 
 // AuthService adalah method usecase auth yang dipakai handler.
@@ -212,7 +211,7 @@ func (h *authHandler) login(c *gin.Context) {
 		writeError(c, http.StatusForbidden, codeAccountDisabled, "Akun dinonaktifkan")
 		return
 	case err != nil:
-		logger.FromContext(c.Request.Context()).Error("login failed", zap.Error(err))
+		logFailure(c, "login failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}
@@ -262,7 +261,7 @@ func (h *authHandler) refresh(c *gin.Context) {
 		return
 	case err != nil:
 		// Cookie dibiarkan: gangguan server sesaat tidak boleh memaksa user login ulang.
-		logger.FromContext(c.Request.Context()).Error("refresh failed", zap.Error(err))
+		logFailure(c, "refresh failed", err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
 	}
@@ -289,7 +288,7 @@ func (h *authHandler) logout(c *gin.Context) {
 	if refreshToken, err := c.Cookie(refreshTokenCookieName); err == nil && refreshToken != "" {
 		if err := h.auth.Logout(c.Request.Context(), refreshToken); err != nil {
 			// Cookie dibiarkan: token masih berlaku di database, jadi user perlu bisa mencoba logout lagi.
-			logger.FromContext(c.Request.Context()).Error("logout failed", zap.Error(err))
+			logFailure(c, "logout failed", err)
 			writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 			return
 		}
@@ -344,7 +343,7 @@ func writeRegisterError(c *gin.Context, err error, logMessage string) {
 		writeError(c, http.StatusConflict, codeEmailAlreadyExists, "Email sudah terdaftar")
 	default:
 		// Detail error hanya masuk log; client cukup tahu ada kesalahan server.
-		logger.FromContext(c.Request.Context()).Error(logMessage, zap.Error(err))
+		logFailure(c, logMessage, err)
 		writeError(c, http.StatusInternalServerError, codeInternalError, messageInternalError)
 	}
 }

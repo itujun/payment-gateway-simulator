@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -20,15 +22,27 @@ func RequestLogger(base *zap.Logger) gin.HandlerFunc {
 
 		c.Next()
 
+		// Logger dibaca ulang dari context: Auth dan APIKey menggantinya dengan logger yang membawa
+		// user_id (dan merchant_id), jadi baris ini bisa disaring per user.
+		ctx := c.Request.Context()
 		status := c.Writer.Status()
-		// Hanya path: query string bisa memuat data sensitif.
-		requestLogger.Log(levelForStatus(status), "request completed",
+		level := levelForStatus(status)
+		fields := []zap.Field{
 			zap.String("method", c.Request.Method),
+			// Pola route (mis. /api/v1/payments/:id) untuk mengelompokkan per endpoint; kosong bila
+			// tidak ada route yang cocok (404). Hanya path: query string bisa memuat data sensitif.
+			zap.String("route", c.FullPath()),
 			zap.String("path", c.Request.URL.Path),
 			zap.Int("status", status),
 			zap.Duration("latency", time.Since(start)),
 			zap.String("client_ip", c.ClientIP()),
-		)
+		}
+		// Client yang pergi di tengah request bukan kerusakan server (lihat logFailure di handler).
+		if errors.Is(ctx.Err(), context.Canceled) {
+			level = zapcore.InfoLevel
+			fields = append(fields, zap.Bool("client_canceled", true))
+		}
+		logger.FromContext(ctx).Log(level, "request completed", fields...)
 	}
 }
 
