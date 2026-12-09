@@ -3,6 +3,8 @@
 package postgres_test
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -231,6 +233,74 @@ func TestTransfer_OppositeDirectionsDoNotDeadlock(t *testing.T) {
 	assertBalance(t, pool, sari.ID, "1000.00")
 	if got := countRows(t, pool, "transactions"); got != 2*n {
 		t.Errorf("transactions has %d rows, want %d", got, 2*n)
+	}
+}
+
+// Aturan urutan lock (CLAUDE.md no. 3): wallet dengan UUID lebih kecil dikunci lebih dulu, siapa pun
+// pengirimnya. Test deadlock di atas tidak cukup, karena urutan terbalik pun (selalu UUID terbesar
+// dulu) tetap konsisten sehingga tidak deadlock. Jadi urutannya diperiksa langsung: wallet besar
+// ditahan transaction lain, transfer menunggu, dan saat itu wallet kecil harus sudah dipegangnya.
+func TestTransfer_LocksSmallerWalletFirst(t *testing.T) {
+	tests := []struct {
+		name            string
+		senderIsSmaller bool
+	}{
+		{"sender has the smaller id", true},
+		{"recipient has the smaller id", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t)
+			repo := postgres.NewWalletRepository(pool)
+			smaller := walletWithBalance(t, pool, "budi@example.com", 10_000) // Rp100,00
+			larger := walletWithBalance(t, pool, "sari@example.com", 10_000)
+			if bytes.Compare(larger.ID[:], smaller.ID[:]) < 0 {
+				smaller, larger = larger, smaller
+			}
+			sender, recipient := larger, smaller
+			if tt.senderIsSmaller {
+				sender, recipient = smaller, larger
+			}
+
+			holder, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatalf("begin holder: %v", err)
+			}
+			defer func() { _ = holder.Rollback(context.Background()) }()
+			if _, err := holder.Exec(t.Context(), "SELECT id FROM wallets WHERE id = $1 FOR NO KEY UPDATE", larger.ID); err != nil {
+				t.Fatalf("lock larger wallet: %v", err)
+			}
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := repo.Transfer(t.Context(), domain.TransferRequest{
+					SenderUserID: sender.UserID, RecipientWalletID: recipient.ID, Amount: 1_000, ReferenceID: uuid.New(),
+				})
+				done <- err
+			}()
+			if !waitForLockWaiters(t, pool, 1) {
+				t.Fatal("transfer did not wait for the larger wallet")
+			}
+
+			// NOWAIT langsung gagal (55P03) bila barisnya sedang dikunci. Bila berhasil, transfer
+			// menunggu wallet besar tanpa memegang wallet kecil: urutannya terbalik.
+			probe, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatalf("begin probe: %v", err)
+			}
+			_, err = probe.Exec(t.Context(), "SELECT id FROM wallets WHERE id = $1 FOR NO KEY UPDATE NOWAIT", smaller.ID)
+			_ = probe.Rollback(context.Background())
+			assertPgError(t, err, "55P03", "")
+
+			if err := holder.Rollback(t.Context()); err != nil {
+				t.Fatalf("release larger wallet: %v", err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("transfer: %v", err)
+			}
+			assertBalance(t, pool, sender.ID, "90.00")
+			assertBalance(t, pool, recipient.ID, "110.00")
+		})
 	}
 }
 

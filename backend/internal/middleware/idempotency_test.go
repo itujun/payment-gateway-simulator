@@ -287,6 +287,31 @@ func TestIdempotency_StartedRunsHandlerThenFinishes(t *testing.T) {
 	}
 }
 
+// gin.ResponseWriter punya dua jalan menulis body: Write (dipakai c.JSON, c.String) dan WriteString
+// (dipakai io.WriteString). Bagian dari jalan mana pun wajib ikut disimpan, supaya replay sama persis.
+func TestIdempotency_RecordsWriteString(t *testing.T) {
+	core, _ := observer.New(zapcore.DebugLevel)
+	store := &fakeStore{outcome: started}
+	router := idempotencyRouter(core, store, true, func(c *gin.Context) {
+		c.Status(http.StatusCreated)
+		_, _ = io.WriteString(c.Writer, "created:")
+		_, _ = c.Writer.Write([]byte("trx-1"))
+	})
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, transferRequest(testKey, transferBody))
+
+	if got := recorder.Body.String(); got != "created:trx-1" {
+		t.Fatalf("client body = %q, want %q", got, "created:trx-1")
+	}
+	if len(store.completes) != 1 {
+		t.Fatalf("completes = %d, want 1", len(store.completes))
+	}
+	if got := store.completes[0].response.Body; !bytes.Equal(got, recorder.Body.Bytes()) {
+		t.Errorf("stored body = %q, want what the client got (%q)", got, recorder.Body.String())
+	}
+}
+
 func TestIdempotency_FinishIgnoresClientCancel(t *testing.T) {
 	for _, status := range []int{http.StatusCreated, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

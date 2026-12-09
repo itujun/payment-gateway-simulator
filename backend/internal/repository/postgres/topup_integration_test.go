@@ -179,6 +179,17 @@ func TestSimulatedTopup_ReferenceOfAnotherEvent(t *testing.T) {
 		t.Errorf("reference of a topup entry: err = %v, want ErrReferenceReused", err)
 	}
 
+	// Baris topup_simulated yang cocok, tapi reference-nya juga dipakai baris lain: itu bukan satu
+	// top-up simulasi, walau baris pertama (urut type) terlihat persis seperti replay-nya.
+	sharedRef := uuid.New()
+	exec(t, pool, `INSERT INTO transactions (wallet_id, type, amount, balance_after, reference_id)
+		VALUES ($1, 'topup_simulated', 25.00, 75.00, $3), ($2, 'transfer_in', 25.00, 50.00, $3)`,
+		budi.ID, sari.ID, sharedRef)
+	_, err = repo.SimulatedTopup(t.Context(), domain.SimulatedTopupRequest{UserID: budi.UserID, Amount: 2_500, ReferenceID: sharedRef})
+	if !errors.Is(err, domain.ErrReferenceReused) {
+		t.Errorf("reference shared with another row: err = %v, want ErrReferenceReused", err)
+	}
+
 	assertBalance(t, pool, budi.ID, "75.00")
 	assertBalance(t, pool, sari.ID, "25.00")
 }
